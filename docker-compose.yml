@@ -9,6 +9,8 @@ services:
     environment:
       VAULT_PATH: /vault
       DB_PATH: /data/index.db
+      WATCHER_ENABLED: ${WATCHER_ENABLED:-1}
+      WATCHER_POLLING: ${WATCHER_POLLING:-0}
       # /code é root no container; o cache do ruff precisa de um caminho gravável
       RUFF_CACHE_DIR: /tmp/ruff-cache
     volumes:
