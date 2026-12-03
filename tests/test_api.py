@@ -1,0 +1,103 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.db import get_conn, init_schema
+from app.core.indexer import index_vault
+from app.main import create_app
+
+
+@pytest.fixture
+def vault(tmp_path):
+    root = tmp_path / "vault"
+    root.mkdir()
+    (root / "alvo.md").write_text("---\ntitle: Alvo\n---\n# Alvo\n", encoding="utf-8")
+    (root / "nota.md").write_text(
+        "---\ntitle: Minha nota\ntags: [dev, python]\nstatus: rascunho\n---\n"
+        "[[ALVO]] e [[Outro|alias]]\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+@pytest.fixture
+def client(vault, tmp_path):
+    db_path = tmp_path / "index.db"
+    conn = get_conn(db_path)
+    init_schema(conn)
+    index_vault(conn, vault)
+    conn.close()
+
+    app = create_app(vault_path=vault, db_path=db_path)
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_health(client):
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_lists_notes_and_filters_by_tag(client):
+    response = client.get("/notes")
+
+    assert response.status_code == 200
+    assert [note["path"] for note in response.json()] == ["alvo.md", "nota.md"]
+
+    response = client.get("/notes", params={"tag": "dev"})
+    assert [note["path"] for note in response.json()] == ["nota.md"]
+
+
+def test_get_note_returns_detail(client):
+    response = client.get("/notes/nota.md")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"] == "Minha nota"
+    assert body["tags"] == ["dev", "python"]
+    assert body["props"] == {"status": "rascunho"}
+    assert body["links"] == ["ALVO", "Outro"]
+
+
+def test_get_backlinks_is_case_insensitive(client):
+    response = client.get("/notes/alvo.md/backlinks")
+
+    assert response.status_code == 200
+    assert response.json() == [{"path": "nota.md", "title": "Minha nota"}]
+
+
+def test_missing_note_returns_404(client):
+    response = client.get("/notes/nao-existe.md")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("path", ["nota.txt", "..%2Ffora.md"])
+def test_unsafe_path_returns_400(client, path):
+    response = client.get(f"/notes/{path}")
+
+    assert response.status_code == 400
+
+
+def test_lists_tags(client):
+    response = client.get("/tags")
+
+    assert response.status_code == 200
+    assert response.json() == ["dev", "python"]
+
+
+def test_rebuild_is_idempotent_and_reflects_edits(client, vault):
+    assert client.post("/index/rebuild").json() == {"status": "ok"}
+    assert client.post("/index/rebuild").json() == {"status": "ok"}
+    assert len(client.get("/notes").json()) == 2
+
+    (vault / "nota.md").write_text(
+        "---\ntitle: Editada\ntags: [dev]\n---\ncorpo novo\n", encoding="utf-8"
+    )
+    assert client.post("/index/rebuild").status_code == 200
+    assert client.get("/notes/nota.md").json()["title"] == "Editada"
+
+    (vault / "alvo.md").unlink()
+    assert client.post("/index/rebuild").status_code == 200
+    assert [note["path"] for note in client.get("/notes").json()] == ["nota.md"]

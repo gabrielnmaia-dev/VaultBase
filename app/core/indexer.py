@@ -64,7 +64,7 @@ def index_note(conn: sqlite3.Connection, vault: str | Path, path: str | Path) ->
             [
                 (rel, str(key), _serialize_prop(value))
                 for key, value in parsed["meta"].items()
-                if key != "tags"
+                if key not in {"tags", "title"}
             ],
         )
         conn.executemany(
