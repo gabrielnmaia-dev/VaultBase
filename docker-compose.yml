@@ -1,0 +1,18 @@
+services:
+  api:
+    build: .
+    # só na sua máquina: a API vai poder escrever nas suas notas
+    ports:
+      - "127.0.0.1:8000:8000"
+    # roda com o seu usuário pra não criar arquivos de root na vault
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      VAULT_PATH: /vault
+      DB_PATH: /data/index.db
+    volumes:
+      - ./vault:/vault
+      - ./data:/data
+      - ./app:/code/app
+      - ./tests:/code/tests
+      - ./pytest.ini:/code/pytest.ini
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
