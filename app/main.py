@@ -1,22 +1,74 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 
 from app import config
 from app.api import health, index, notes, tags
+from app.core.db import get_conn, init_schema
+from app.core.indexer import index_vault
+from app.core.watcher import VaultEventHandler, make_observer
+
+
+def build_lifespan(
+    vault_path: Path,
+    db_path: Path,
+    start_watcher: bool,
+    watcher_polling: bool,
+):
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Fonte da verdade é a vault: ao subir, o índice é reconstruído.
+        conn = get_conn(db_path)
+        try:
+            init_schema(conn)
+            index_vault(conn, vault_path)
+        finally:
+            conn.close()
+
+        observer = None
+        if start_watcher:
+            observer = make_observer(watcher_polling)
+            observer.schedule(
+                VaultEventHandler(vault_path, db_path),
+                str(vault_path),
+                recursive=True,
+            )
+            observer.start()
+
+        try:
+            yield
+        finally:
+            if observer is not None:
+                observer.stop()
+                observer.join()
+
+    return lifespan
 
 
 def create_app(
     vault_path: str | Path | None = None,
     db_path: str | Path | None = None,
+    start_watcher: bool | None = None,
+    watcher_polling: bool | None = None,
 ) -> FastAPI:
-    app = FastAPI(title="VaultBase")
-    app.state.vault_path = (
+    resolved_vault = (
         Path(vault_path).resolve() if vault_path is not None else config.VAULT_PATH
     )
-    app.state.db_path = (
-        Path(db_path).resolve() if db_path is not None else config.DB_PATH
+    resolved_db = Path(db_path).resolve() if db_path is not None else config.DB_PATH
+
+    app = FastAPI(
+        title="VaultBase",
+        lifespan=build_lifespan(
+            resolved_vault,
+            resolved_db,
+            config.WATCHER_ENABLED if start_watcher is None else start_watcher,
+            config.WATCHER_POLLING if watcher_polling is None else watcher_polling,
+        ),
     )
+    app.state.vault_path = resolved_vault
+    app.state.db_path = resolved_db
 
     app.include_router(health.router)
     app.include_router(notes.router)
