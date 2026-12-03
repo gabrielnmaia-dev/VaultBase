@@ -1,9 +1,12 @@
-import re
+import json
+import logging
+import sqlite3
+from datetime import date, datetime
 from pathlib import Path
 
-from app.core.parser import parse_note
+from app.core.parser import ParseError, parse_note
 
-LINK_RE = re.compile(r"\[\[([^\]]+)\]\]")
+logger = logging.getLogger(__name__)
 
 
 def _rel_path(vault: Path, path: str | Path) -> tuple[Path, str]:
@@ -15,11 +18,26 @@ def _rel_path(vault: Path, path: str | Path) -> tuple[Path, str]:
     return file, file.relative_to(vault).as_posix()
 
 
-def index_note(conn, vault, path: str | Path) -> None:
+def _serialize_prop(value: object) -> str:
+    # sqlite3 só aceita tipos nativos; listas/dicts/datas viram texto estável.
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _is_hidden(rel_path: str) -> bool:
+    return any(part.startswith(".") for part in Path(rel_path).parts)
+
+
+def index_note(conn: sqlite3.Connection, vault: str | Path, path: str | Path) -> None:
     file, rel = _rel_path(vault, path)
+    # O mtime precisa ser lido antes do parse: se o arquivo mudar durante a
+    # leitura, o índice fica com o mtime antigo e a próxima passada reindexa.
+    updated_at = file.stat().st_mtime
     parsed = parse_note(file)
-    body = parsed["content"]
-    links = set(LINK_RE.findall(body))
+    stem = Path(rel).stem
 
     with conn:
         conn.execute("DELETE FROM tags WHERE note_path = ?", (rel,))
@@ -27,14 +45,15 @@ def index_note(conn, vault, path: str | Path) -> None:
         conn.execute("DELETE FROM links WHERE source_path = ?", (rel,))
         conn.execute(
             """
-            INSERT INTO notes (path, title, body, updated_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO notes (path, stem, title, body, updated_at)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(path) DO UPDATE SET
+                stem = excluded.stem,
                 title = excluded.title,
                 body = excluded.body,
                 updated_at = excluded.updated_at
             """,
-            (rel, parsed["title"], body, file.stat().st_mtime),
+            (rel, stem, parsed["title"], parsed["content"], updated_at),
         )
         conn.executemany(
             "INSERT OR IGNORE INTO tags (note_path, tag) VALUES (?, ?)",
@@ -42,34 +61,45 @@ def index_note(conn, vault, path: str | Path) -> None:
         )
         conn.executemany(
             "INSERT OR REPLACE INTO props (note_path, key, value) VALUES (?, ?, ?)",
-            [(rel, key, value) for key, value in parsed["meta"].items() if key != "tags"],
+            [
+                (rel, str(key), _serialize_prop(value))
+                for key, value in parsed["meta"].items()
+                if key != "tags"
+            ],
         )
         conn.executemany(
             "INSERT OR IGNORE INTO links (source_path, target) VALUES (?, ?)",
-            [(rel, target) for target in links],
+            [(rel, target) for target in parsed["links"]],
         )
 
 
-def remove_note(conn, rel_path: str) -> None:
+def remove_note(conn: sqlite3.Connection, rel_path: str) -> None:
     with conn:
         conn.execute("DELETE FROM notes WHERE path = ?", (rel_path,))
 
 
-def index_vault(conn, vault) -> None:
+def index_vault(conn: sqlite3.Connection, vault: str | Path) -> None:
     vault = Path(vault).resolve()
-    files = {
-        file.relative_to(vault).as_posix(): file
-        for file in vault.rglob("*.md")
-        if file.is_file()
-    }
+    files: dict[str, Path] = {}
+    for file in vault.rglob("*.md"):
+        if not file.is_file():
+            continue
+        rel = file.relative_to(vault).as_posix()
+        if not _is_hidden(rel):
+            files[rel] = file
+
     known = {
         row["path"]: row["updated_at"]
         for row in conn.execute("SELECT path, updated_at FROM notes")
     }
 
     for rel, file in files.items():
-        if known.get(rel) != file.stat().st_mtime:
-            index_note(conn, vault, file)
+        try:
+            if known.get(rel) != file.stat().st_mtime:
+                index_note(conn, vault, file)
+        except (ParseError, OSError, ValueError) as exc:
+            # Uma nota quebrada não pode impedir a indexação das demais.
+            logger.warning("Falha ao indexar %s: %s", rel, exc)
 
     for rel in known.keys() - files.keys():
         remove_note(conn, rel)
