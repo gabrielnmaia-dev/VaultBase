@@ -44,6 +44,9 @@ export class ApiError extends Error {
   }
 }
 
+export const BACKEND_OFFLINE_MESSAGE =
+  'Não foi possível conectar ao backend. Verifique se a API está rodando em 127.0.0.1:8000.';
+
 export function isNetworkError(error: unknown): boolean {
   return error instanceof ApiError && error.status === null;
 }
@@ -73,7 +76,23 @@ async function parseErrorDetail(response: Response): Promise<string> {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+// A fila garante no máximo uma requisição em voo por aba. O backend abre a
+// conexão SQLite no thread do pool que inicia a dependência e pode fechá-la em
+// outro thread; requisições concorrentes derrubam a API com 500. Ver
+// docs/BACKEND_GAPS.md (item 7) e docs/DECISIONS.md (mitigação no cliente).
+let requestQueue: Promise<void> = Promise.resolve();
+
+function enqueueRequest<T>(task: () => Promise<T>): Promise<T> {
+  const result = requestQueue.then(task, task);
+  // A fila segue mesmo se a requisição anterior falhar.
+  requestQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${getApiBase()}${path}`;
   let response: Response;
   try {
@@ -86,10 +105,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     });
   } catch {
     // TypeError do fetch normalmente significa backend fora do ar/rede local.
-    throw new ApiError(
-      null,
-      'Não foi possível conectar ao backend. Verifique se a API está rodando em 127.0.0.1:8000.',
-    );
+    throw new ApiError(null, BACKEND_OFFLINE_MESSAGE);
+  }
+
+  // Em desenvolvimento o proxy do Vite responde 502 quando o backend local está
+  // fora; tratar como indisponibilidade mantém a mensagem clara e o retry.
+  if (response.status === 502 || response.status === 503 || response.status === 504) {
+    throw new ApiError(null, BACKEND_OFFLINE_MESSAGE);
   }
 
   if (!response.ok) {
@@ -99,6 +121,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return enqueueRequest(() => performRequest<T>(path, init));
 }
 
 export function getHealth(): Promise<Health> {

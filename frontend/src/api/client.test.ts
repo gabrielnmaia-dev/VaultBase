@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   buildQuery,
+  getBacklinks,
   getGraph,
   getLocalGraph,
   getNote,
@@ -125,5 +126,52 @@ describe('cliente da API', () => {
 
     expect(isNetworkError(error)).toBe(true);
     expect((error as ApiError).status).toBeNull();
+  });
+
+  it('trata 502/503/504 do proxy como backend indisponível', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 502 })));
+
+    const error = await getNote('a.md').catch((err: unknown) => err);
+
+    expect(isNetworkError(error)).toBe(true);
+    expect((error as ApiError).detail).toContain('127.0.0.1:8000');
+  });
+
+  it('serializa requisições concorrentes e retoma a fila após erro', async () => {
+    let releaseFirst: (() => void) | undefined;
+    const firstResponse = new Promise<Response>((resolve) => {
+      releaseFirst = () =>
+        resolve(
+          jsonResponse({
+            path: 'a.md',
+            title: 'A',
+            body: '',
+            updated_at: 1,
+            tags: [],
+            props: {},
+            links: [],
+          }),
+        );
+    });
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => firstResponse)
+      .mockResolvedValueOnce(new Response('', { status: 500 }))
+      .mockResolvedValueOnce(jsonResponse([]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = getNote('a.md');
+    const second = getBacklinks('b.md');
+    const third = getBacklinks('c.md');
+
+    // Nada além da primeira requisição pode ter saído antes dela terminar.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    releaseFirst?.();
+    await first;
+    await expect(second).rejects.toBeInstanceOf(ApiError);
+    await expect(third).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

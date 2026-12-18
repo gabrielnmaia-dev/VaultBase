@@ -16,5 +16,14 @@ export function getApiErrorMessage(
   if (error.status === 400 || error.status === 422) {
     return `Caminho ou parâmetro inválido: ${error.detail}`;
   }
+  if (error.status >= 500) {
+    // Erros internos (inclusive o texto padrão em inglês do FastAPI) viram uma
+    // mensagem clara em português, sem esconder detalhes úteis quando existem.
+    const detail =
+      error.detail && error.detail !== 'Internal Server Error' ? error.detail : '';
+    return detail
+      ? `Erro no servidor da API: ${detail}`
+      : 'O servidor da API encontrou um erro interno. Tente novamente.';
+  }
   return error.detail || `Erro ${error.status} da API.`;
 }
