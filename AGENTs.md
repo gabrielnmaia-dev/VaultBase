@@ -10,8 +10,11 @@ VaultBase é um app de anotações **local-first** que une o melhor do Obsidian
 (propriedades estilo database, views, templates), com agentes de IA que leem e
 escrevem na vault.
 
-Este repositório contém **somente o backend** (Python). A UI virá depois (Tauri + front web)
-e falará com este backend por HTTP em `127.0.0.1`.
+Este repositório contém o backend Python e o front em `frontend/`. A fase atual
+também inclui o aplicativo desktop em Tauri 2 (`frontend/src-tauri/`), que inicia
+este backend como sidecar local e fala com ele por HTTP em `127.0.0.1`. O Docker
+continua sendo o modo de desenvolvimento do backend, não requisito do usuário
+final.
 
 O dono do projeto é dev backend (Django/DRF, PostgreSQL, Docker), **novo em FastAPI**.
 Ele vai **estudar e revisar tudo que você gerar**. Então:
@@ -36,7 +39,10 @@ Ele vai **estudar e revisar tudo que você gerar**. Então:
 
 - Python 3.12, FastAPI, Uvicorn, `sqlite3` da stdlib (sem ORM), `python-frontmatter`, `watchdog`.
 - Testes: `pytest`. Lint/format: `ruff` (adicionar ao `requirements-dev.txt`).
-- Docker + docker compose para desenvolvimento.
+- Docker + docker compose para desenvolvimento do backend.
+- Desktop: Tauri 2 (Rust) + front React em `frontend/`; backend empacotado como
+  sidecar com PyInstaller (`scripts/build_sidecar.sh`). Versões exatas e sem
+  pacotes publicados nos últimos 14 dias.
 - **Não adicionar dependências novas sem justificar** no `docs/DECISIONS.md`.
 
 ## 4. Comandos
@@ -55,7 +61,8 @@ A API é exposta só em `127.0.0.1`. Nunca mudar para `0.0.0.0` no host.
 
 ```
 app/
-├── main.py            # cria o FastAPI, registra routers, lifespan
+├── main.py            # cria o FastAPI, registra routers, lifespan e segurança
+├── sidecar.py         # entry point empacotável: env -> Uvicorn em loopback
 ├── config.py          # settings via env (sem lógica)
 ├── deps.py            # dependências do FastAPI (conexão do banco por requisição)
 ├── api/               # camada HTTP: routers + schemas Pydantic. Sem regra de negócio.
@@ -77,7 +84,14 @@ app/
 tests/                 # espelha a estrutura de app/
 docs/
 ├── ARCHITECTURE.md
-└── DECISIONS.md
+├── DECISIONS.md
+├── DESKTOP.md
+├── DESKTOP_PLAN.md
+└── DESKTOP_SMOKE_TEST.md
+scripts/
+└── build_sidecar.sh   # PyInstaller -> frontend/src-tauri/binaries/
+frontend/
+└── src-tauri/         # casca Tauri 2, comandos Rust, capabilities e ícones
 ```
 
 ### Regra de dependência
@@ -128,10 +142,36 @@ docs/
   arquivo em `.trash/`, YAML quebrado, nota removida do disco, nota editada (sem duplicar),
   tentativa de path traversal.
 
-## 10. Escopo da tarefa atual: Fase 1.5 — busca, links e grafo
+## 10. Escopo da tarefa atual: desktop com Tauri e sidecar
 
-A Fase 1 (esqueleto somente leitura) está concluída. A Fase 1.5 amplia o backend
-sem sair do local-first e sem escrita de notas:
+As fases 1 e 1.5 estão concluídas. A fase atual entrega uma janela nativa Linux
+e macOS com o front existente e o backend empacotado, sem Docker para o usuário
+final. As mudanças permitidas no backend são pequenas e específicas:
+
+- `app/sidecar.py`: Uvicorn programático em `127.0.0.1`, configuração por
+  `VAULT_PATH`, `DB_PATH`, `PORT` e `API_TOKEN`, com shutdown limpo em
+  `SIGTERM`/`SIGINT` (watcher e conexões encerrados pelo lifespan).
+- Se `API_TOKEN` estiver definido, **todas as rotas** exigem
+  `Authorization: Bearer <token>` com `secrets.compare_digest` e `401` genérico.
+  Sem token (dev/Docker), a autenticação fica desligada e isso é logado como
+  aviso. Não adicionar CORS.
+- `TrustedHostMiddleware` aceita apenas `127.0.0.1` e `localhost`.
+- Fora do Docker, watcher usa `Observer` nativo; `PollingObserver` fica para o
+  caso Docker explicitamente configurado.
+- Testes `pytest` sem Docker para autenticação, host, health do sidecar e
+  encerramento limpo. `scripts/build_sidecar.sh` gera binário PyInstaller por
+  target triple; Linux é construído no Linux e macOS no macOS.
+- O Tauri gerencia token aleatório por abertura, porta livre, DB por vault em
+  `app_data_dir/indexes/`, logs em `app_log_dir/backend.log` e morte do processo.
+  Plugins mínimos: shell, dialog, http e store; capabilities e CSP mínimas.
+
+O plano aprovado está em `docs/DESKTOP_PLAN.md`; as regras gerais de segurança,
+testes, simplicidade e um commit por passo continuam valendo.
+
+### Referência: escopo concluído da Fase 1.5 — busca, links e grafo
+
+A Fase 1 (esqueleto somente leitura) e a Fase 1.5 ampliaram o backend sem sair
+do local-first e sem escrita de notas:
 
 ### A. Pendências da revisão da Fase 1 (cada uma com teste que falha antes)
 
@@ -169,7 +209,9 @@ sem sair do local-first e sem escrita de notas:
 grafo; `docs/DECISIONS.md` com as decisões e trade-offs.
 
 **Fora de escopo agora (não implementar):** escrita/edição de notas pela API,
-tipos de propriedades, embeddings/RAG, agentes, servidor MCP, autenticação, UI.
+tipos de propriedades, embeddings/RAG, agentes, servidor MCP, auto-update,
+assinatura/notarização, Windows, bandeja, atalhos globais e mobile. A
+autenticação permitida nesta fase é somente o token local do sidecar.
 
 ## 11. Como trabalhar
 

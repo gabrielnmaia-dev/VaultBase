@@ -12,10 +12,11 @@ VaultBase é um app de anotações **local-first** cuja fonte da verdade são
 arquivos `.md` em uma vault local. O backend (FastAPI + SQLite) indexa a vault e
 expõe uma API HTTP em `127.0.0.1:8000`.
 
-Este diretório contém o **front web inicial** (somente leitura): lista de notas,
-busca, visualização em Markdown, backlinks, grafo global e grafo local. O front
-conversa com o backend por HTTP via proxy `/api` do Vite; não há CORS nem acesso
-direto a arquivos da vault.
+Este diretório contém o front **somente leitura** (lista de notas, busca,
+Markdown, backlinks e grafos) e a casca desktop Tauri 2 em `src-tauri/`. No
+navegador, o front conversa com o backend pelo proxy `/api` do Vite. No desktop,
+o Rust inicia o backend como sidecar local e a webview usa o plugin HTTP com um
+token por abertura; não há CORS nem acesso direto a arquivos da vault.
 
 O dono do projeto é dev backend e vai **estudar e revisar tudo** o que for
 gerado. Então:
@@ -29,10 +30,11 @@ gerado. Então:
 1. **Somente leitura de notas.** O front nunca cria, edita, move ou apaga
    arquivos da vault. A única operação com efeito é `POST /index/rebuild`, que
    reconstrói o índice SQLite a partir dos arquivos existentes.
-2. **O backend é contrato, não área de edição.** Não altere nada fora de
-   `frontend/` (exceto `.gitignore` se necessário). Se a API não oferecer algo
-   de que o front precisa, registre em `docs/BACKEND_GAPS.md` (o que falta, por
-   que importa, sugestão) e siga com a melhor alternativa no front.
+2. **Mudanças no backend só no escopo desktop aprovado.** A fase atual permite
+   `app/sidecar.py`, autenticação local por token, `TrustedHostMiddleware`, seus
+   testes e o empacotamento descritos em `../docs/DESKTOP_PLAN.md`. Outras
+   lacunas continuam indo para `docs/BACKEND_GAPS.md`, com fallback no front;
+   não amplie o contrato sem aprovação.
 3. **Conteúdo de nota não é confiável.** Nunca renderize HTML cru vindo do
    Markdown: proibido `rehype-raw`, `dangerouslySetInnerHTML` ou equivalente. O
    snippet da busca é texto puro e deve ser exibido como texto.
@@ -52,7 +54,10 @@ gerado. Então:
 - Gerenciador: npm, com `.npmrc` contendo `save-exact=true`; commitar o
   `package-lock.json`.
 - Dados: TanStack Query. Tipos: `openapi-typescript` (`npm run gen:api`).
-  Cliente HTTP: módulo pequeno em `src/api/` usando `fetch`.
+  Cliente HTTP: módulo pequeno em `src/api/` usando `fetch` no navegador e o
+  plugin HTTP do Tauri na webview. Token somente em memória no desktop.
+- Desktop: Tauri 2 + plugins mínimos `shell`, `dialog`, `http` e `store` (Rust e
+  JS em versões compatíveis). Sem CORS, sem recursos remotos e com CSP restrita.
 - Markdown: `react-markdown` + `remark-gfm`. Sem HTML cru.
 - Grafo: `react-force-graph-2d`.
 - Componentes de UI: shadcn/ui (Radix) permitido para paleta de comandos, abas
@@ -78,7 +83,13 @@ npm run build      # typecheck + build de produção
 npm run lint       # ESLint
 npm run test       # Vitest
 npm run gen:api    # regenera src/api/schema.d.ts a partir do backend rodando
+npm run tauri dev  # janela desktop; com VAULTBASE_DEV_API usa o Docker, sem sidecar
+npm run tauri build # gera o app/pacotes nativos após construir o sidecar
 ```
+
+Para desenvolver o desktop contra o Docker, use
+`VAULTBASE_DEV_API=http://127.0.0.1:8000 npm run tauri dev`. Sem essa variável,
+o app usa o sidecar; construa-o antes com `../scripts/build_sidecar.sh`.
 
 - O front chama sempre `${VITE_API_BASE}/...` (padrão `/api`). O proxy do Vite
   remove o prefixo `/api` antes de encaminhar para `http://127.0.0.1:8000`.
@@ -97,6 +108,7 @@ frontend/
 ├── tsconfig*.json          # strict
 ├── eslint.config.js / .prettierrc
 ├── index.html
+├── src-tauri/            # Rust, tauri.conf.json, capabilities, icons e binaries/
 ├── docs/
 │   ├── PLAN.md             # ordem dos passos
 │   ├── DECISIONS.md        # decisões e trade-offs
@@ -157,6 +169,9 @@ não editar à mão.
   entrada do usuário em URLs sem codificação.
 - Sem segredos no repositório, sem analytics, sem CDN. O proxy aponta apenas
   para `http://127.0.0.1:8000`.
+- O token do sidecar nasce no Rust, fica em memória no front e nunca vai para
+  logs/store. O HTTP do Tauri só acessa `http://127.0.0.1:*/*`; shell executa
+  apenas o sidecar declarado; CSP de release não permite recursos remotos.
 - Testes nunca tocam a vault real (`vault/`) nem `data/`; usar mocks de `fetch`
   e `tmp_path`/fixtures locais quando necessário.
 
@@ -183,9 +198,11 @@ não editar à mão.
 2. Siga `docs/PLAN.md`: passos pequenos, um tema por passo, **um commit por
    passo** com Conventional Commits em português.
 3. A cada passo rode lint, testes e build.
-4. Lacunas do backend vão para `docs/BACKEND_GAPS.md`; nunca altere o backend.
-   Se precisar duplicar uma regra do backend no front (ex.: resolução de links),
-   documente a dívida técnica em `docs/DECISIONS.md`.
+4. Lacunas do backend vão para `docs/BACKEND_GAPS.md`. Só altere o backend nos
+   pontos de desktop aprovados no `AGENTs.md` raiz e em
+   `../docs/DESKTOP_PLAN.md`; demais casos seguem com fallback no front. Se
+   precisar duplicar uma regra (ex.: resolução de links), documente a dívida
+   técnica em `docs/DECISIONS.md`.
 5. Decisões novas (dependências, fallback de wikilinks, tema, roteamento,
    truncamento do grafo etc.) entram em `docs/DECISIONS.md` com contexto,
    alternativas, escolha, trade-offs e o que reavaliar.
@@ -204,11 +221,13 @@ não editar à mão.
 - [ ] `docs/DECISIONS.md`, `docs/BACKEND_GAPS.md` e `docs/PLAN.md` atualizados.
 - [ ] Nenhum HTML cru interpretado; teste cobrindo o caso.
 - [ ] Layout responsivo até ~900 px, tema claro/escuro e navegação por teclado.
-- [ ] Nenhuma alteração fora de `frontend/` (exceto `.gitignore` se necessário).
-- [ ] Validação ao vivo contra o backend registrada e sem erros no console.
+- [ ] Mudanças fora de `frontend/` limitadas ao escopo desktop aprovado no
+      `AGENTs.md` raiz e em `../docs/DESKTOP_PLAN.md`.
+- [ ] Validação ao vivo registrada; qualquer limitação de ambiente (sem janela,
+      sem ferramentas de pacote) é declarada, sem afirmar teste de UI não feito.
 
 ## 11. Próximas fases (fora de escopo agora)
 
-Edição/criação de notas, propriedades tipadas, autenticação, casca Tauri,
-mobile, i18n, analytics e agentes/MCP. O design deve evitar impedir essas fases,
-mas não implementá-las.
+Edição/criação de notas, propriedades tipadas, auto-update, assinatura/
+notarização, Windows, bandeja, atalhos globais, mobile, i18n, analytics e
+agentes/MCP. O design deve evitar impedir essas fases, mas não implementá-las.
