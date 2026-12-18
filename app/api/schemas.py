@@ -35,3 +35,22 @@ class SearchHit(BaseModel):
     title: str
     snippet: str
     score: float
+
+
+class GraphNode(BaseModel):
+    id: str
+    title: str
+    tags: list[str]
+    degree: int
+    resolved: bool
+
+
+class GraphEdge(BaseModel):
+    source: str
+    target: str
+
+
+class GraphResponse(BaseModel):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    truncated: bool

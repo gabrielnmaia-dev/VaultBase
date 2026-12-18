@@ -1,6 +1,10 @@
+import pytest
+from fastapi.testclient import TestClient
+
 from app.core import graph
 from app.core.db import get_conn, init_schema
 from app.core.indexer import index_vault
+from app.main import create_app
 from app.services import notes
 
 
@@ -342,3 +346,144 @@ def test_local_graph_degree_is_measured_in_subgraph(tmp_path):
 
     degrees = {node["id"]: node["degree"] for node in result["nodes"]}
     assert degrees == {"a.md": 1, "b.md": 1}
+
+
+@pytest.fixture
+def graph_client(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(vault / "a.md", "---\ntags: [dev]\n---\n[[b]] e [[FANTASMA]]\n")
+    write_note(vault / "b.md", "---\ntags: [dev]\n---\n[[c]]\n")
+    write_note(vault / "c.md", "---\ntags: [outro]\n---\n# C\n")
+    write_note(vault / "sub" / "d.md", "---\ntags: [dev]\n---\n[[a]]\n")
+    write_note(vault / "orfa.md", "# Orfa\n")
+    db_path = tmp_path / "index.db"
+    conn = get_conn(db_path)
+    init_schema(conn)
+    index_vault(conn, vault)
+    conn.close()
+
+    app = create_app(vault_path=vault, db_path=db_path, start_watcher=False)
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_graph_endpoint_shape_and_defaults(graph_client):
+    response = graph_client.get("/graph")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"nodes", "edges", "truncated"}
+    assert body["truncated"] is False
+    ids = [node["id"] for node in body["nodes"]]
+    assert ids == ["a.md", "b.md", "c.md", "orfa.md", "sub/d.md"]
+    assert "unresolved:fantasma" not in ids
+    assert body["edges"] == [
+        {"source": "a.md", "target": "b.md"},
+        {"source": "b.md", "target": "c.md"},
+        {"source": "sub/d.md", "target": "a.md"},
+    ]
+    node = next(item for item in body["nodes"] if item["id"] == "a.md")
+    assert node == {
+        "id": "a.md",
+        "title": "a",
+        "tags": ["dev"],
+        "degree": 2,
+        "resolved": True,
+    }
+
+
+def test_graph_endpoint_include_unresolved_and_orphans(graph_client):
+    body = graph_client.get(
+        "/graph", params={"include_unresolved": "true"}
+    ).json()
+    nodes = {node["id"]: node for node in body["nodes"]}
+    assert nodes["unresolved:fantasma"] == {
+        "id": "unresolved:fantasma",
+        "title": "FANTASMA",
+        "tags": [],
+        "degree": 1,
+        "resolved": False,
+    }
+
+    body = graph_client.get("/graph", params={"include_orphans": "false"}).json()
+    assert "orfa.md" not in {node["id"] for node in body["nodes"]}
+
+
+def test_graph_endpoint_filters(graph_client):
+    by_tag = graph_client.get("/graph", params={"tag": "dev"}).json()
+    assert {node["id"] for node in by_tag["nodes"]} == {"a.md", "b.md", "sub/d.md"}
+    assert by_tag["edges"] == [
+        {"source": "a.md", "target": "b.md"},
+        {"source": "sub/d.md", "target": "a.md"},
+    ]
+
+    by_folder = graph_client.get("/graph", params={"folder": "sub"}).json()
+    assert [node["id"] for node in by_folder["nodes"]] == ["sub/d.md"]
+    assert by_folder["edges"] == []
+
+    filtered_unresolved = graph_client.get(
+        "/graph", params={"tag": "dev", "include_unresolved": "true"}
+    ).json()
+    assert "unresolved:fantasma" not in {
+        node["id"] for node in filtered_unresolved["nodes"]
+    }
+
+
+def test_graph_endpoint_truncates_and_validates(graph_client):
+    body = graph_client.get("/graph", params={"max_nodes": 1}).json()
+    assert body["truncated"] is True
+    assert len(body["nodes"]) == 1
+    assert body["nodes"][0]["degree"] == 2
+
+    assert graph_client.get("/graph", params={"max_nodes": 10001}).status_code == 422
+
+
+def test_graph_local_endpoint_depth_and_depth_validation(graph_client):
+    depth1 = graph_client.get(
+        "/graph/local", params={"path": "a.md", "depth": 1}
+    ).json()
+    assert {node["id"] for node in depth1["nodes"]} == {
+        "a.md",
+        "b.md",
+        "sub/d.md",
+    }
+    assert depth1["edges"] == [
+        {"source": "a.md", "target": "b.md"},
+        {"source": "sub/d.md", "target": "a.md"},
+    ]
+    assert depth1["truncated"] is False
+
+    depth2 = graph_client.get(
+        "/graph/local", params={"path": "a.md", "depth": 2}
+    ).json()
+    assert {node["id"] for node in depth2["nodes"]} == {
+        "a.md",
+        "b.md",
+        "c.md",
+        "sub/d.md",
+    }
+
+    assert (
+        graph_client.get(
+            "/graph/local", params={"path": "a.md", "depth": 4}
+        ).status_code
+        == 422
+    )
+
+
+def test_graph_local_endpoint_rejects_unsafe_and_missing_path(graph_client):
+    assert (
+        graph_client.get("/graph/local", params={"path": "../fora.md"}).status_code
+        == 400
+    )
+    assert (
+        graph_client.get("/graph/local", params={"path": "nota.txt"}).status_code
+        == 400
+    )
+    assert (
+        graph_client.get(
+            "/graph/local", params={"path": "nao-existe.md"}
+        ).status_code
+        == 404
+    )
