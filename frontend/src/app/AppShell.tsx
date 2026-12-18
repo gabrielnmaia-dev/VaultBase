@@ -1,0 +1,42 @@
+import { useState } from 'react';
+import type { ReactNode } from 'react';
+
+import type { Route } from '../app/router';
+import { RightPanel } from '../components/layout/RightPanel';
+import { Sidebar } from '../components/layout/Sidebar';
+import { Topbar } from '../components/layout/Topbar';
+
+interface AppShellProps {
+  route: Route;
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+}
+
+export function AppShell({ route, title, subtitle, children }: AppShellProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  return (
+    <div className="app-shell">
+      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} route={route} />
+      {sidebarOpen ? (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      ) : null}
+      <div className="main-column">
+        <Topbar
+          onOpenSidebar={() => setSidebarOpen(true)}
+          title={title}
+          subtitle={subtitle}
+        />
+        <main className="main-content" id="main-content">
+          {children}
+        </main>
+      </div>
+      <RightPanel />
+    </div>
+  );
+}

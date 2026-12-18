@@ -1,5 +1,291 @@
 @import 'tailwindcss';
 
+/*
+ * Tokens de design do VaultBase. O tema escuro é o padrão; o claro sobrescreve
+ * as mesmas variáveis em [data-theme='light']. Componentes usam apenas os tokens
+ * (via utilitários Tailwind gerados pelo @theme abaixo), nunca cores soltas.
+ */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --vb-bg: #0d1014;
+  --vb-sidebar: #0a0d11;
+  --vb-panel: #0f1217;
+  --vb-surface: #141920;
+  --vb-surface-2: #1a2029;
+  --vb-border: #202630;
+  --vb-border-strong: #2e3644;
+  --vb-fg: #e7eaf0;
+  --vb-muted: #98a1b0;
+  --vb-subtle: #6b7482;
+  --vb-accent: #8aa4ff;
+  --vb-accent-strong: #a9bcff;
+  --vb-accent-fg: #0b1020;
+  --vb-accent-soft: rgba(138, 164, 255, 0.13);
+  --vb-danger: #f87171;
+  --vb-danger-soft: rgba(248, 113, 113, 0.12);
+  --vb-warning: #fbbf24;
+  --vb-warning-soft: rgba(251, 191, 36, 0.12);
+  --vb-success: #4ade80;
+  --vb-hover: rgba(255, 255, 255, 0.045);
+  --vb-active: rgba(138, 164, 255, 0.14);
+  --vb-selection: rgba(138, 164, 255, 0.3);
+  --vb-code-bg: #090c10;
+  --vb-code-border: #1b212b;
+  --vb-tag-bg: #1a2233;
+  --vb-tag-fg: #b6c8ff;
+  --vb-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --vb-bg: #f7f7f4;
+  --vb-sidebar: #f0f0ec;
+  --vb-panel: #f2f2ee;
+  --vb-surface: #ffffff;
+  --vb-surface-2: #edede8;
+  --vb-border: #e1e0da;
+  --vb-border-strong: #cac8bf;
+  --vb-fg: #1d2026;
+  --vb-muted: #5f6672;
+  --vb-subtle: #858c98;
+  --vb-accent: #3f5fd8;
+  --vb-accent-strong: #2f4dc0;
+  --vb-accent-fg: #ffffff;
+  --vb-accent-soft: rgba(63, 95, 216, 0.1);
+  --vb-danger: #c73434;
+  --vb-danger-soft: rgba(199, 52, 52, 0.1);
+  --vb-warning: #a16207;
+  --vb-warning-soft: rgba(180, 110, 10, 0.12);
+  --vb-success: #15803d;
+  --vb-hover: rgba(20, 25, 35, 0.045);
+  --vb-active: rgba(63, 95, 216, 0.1);
+  --vb-selection: rgba(63, 95, 216, 0.22);
+  --vb-code-bg: #efefeb;
+  --vb-code-border: #ddddd6;
+  --vb-tag-bg: #e5e9fb;
+  --vb-tag-fg: #314aa8;
+  --vb-shadow: 0 12px 32px rgba(30, 35, 45, 0.14);
+}
+
+@theme inline {
+  --color-bg: var(--vb-bg);
+  --color-sidebar: var(--vb-sidebar);
+  --color-panel: var(--vb-panel);
+  --color-surface: var(--vb-surface);
+  --color-surface-2: var(--vb-surface-2);
+  --color-border: var(--vb-border);
+  --color-border-strong: var(--vb-border-strong);
+  --color-fg: var(--vb-fg);
+  --color-muted: var(--vb-muted);
+  --color-subtle: var(--vb-subtle);
+  --color-accent: var(--vb-accent);
+  --color-accent-strong: var(--vb-accent-strong);
+  --color-accent-fg: var(--vb-accent-fg);
+  --color-accent-soft: var(--vb-accent-soft);
+  --color-danger: var(--vb-danger);
+  --color-danger-soft: var(--vb-danger-soft);
+  --color-warning: var(--vb-warning);
+  --color-warning-soft: var(--vb-warning-soft);
+  --color-success: var(--vb-success);
+  --color-hover: var(--vb-hover);
+  --color-active: var(--vb-active);
+  --color-tag-bg: var(--vb-tag-bg);
+  --color-tag-fg: var(--vb-tag-fg);
+  --color-code-bg: var(--vb-code-bg);
+  --color-code-border: var(--vb-code-border);
+
+  --font-sans:
+    'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
 body {
   margin: 0;
+  background: var(--vb-bg);
+  color: var(--vb-fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--vb-selection);
+}
+
+:focus-visible {
+  outline: 2px solid var(--vb-accent);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--vb-accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* Scrollbars discretas e coerentes com o tema. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--vb-border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--vb-border-strong);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ----- Layout principal em 3 áreas ----- */
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr) 336px;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  background: var(--vb-bg);
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--vb-sidebar);
+  border-right: 1px solid var(--vb-border);
+}
+
+.main-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--vb-border);
+  background: var(--vb-bg);
+}
+
+.main-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.right-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--vb-panel);
+  border-left: 1px solid var(--vb-border);
+}
+
+.sidebar-backdrop {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: min(300px, 86vw);
+    transform: translateX(-100%);
+    transition: transform 160ms ease;
+    box-shadow: var(--vb-shadow);
+  }
+
+  .sidebar[data-open='true'] {
+    transform: translateX(0);
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgba(0, 0, 0, 0.5);
+  }
+
+  .main-column {
+    min-height: 100dvh;
+  }
+
+  .main-content {
+    overflow-y: visible;
+  }
+
+  .right-panel {
+    border-left: none;
+    border-top: 1px solid var(--vb-border);
+    overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
