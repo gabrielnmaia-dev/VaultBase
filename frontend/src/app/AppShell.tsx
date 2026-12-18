@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { Route } from '../app/router';
 import { RightPanel } from '../components/layout/RightPanel';
 import { Sidebar } from '../components/layout/Sidebar';
 import { Topbar } from '../components/layout/Topbar';
+import { CommandPalette } from '../features/search/CommandPalette';
 
 interface AppShellProps {
   route: Route;
@@ -15,6 +16,18 @@ interface AppShellProps {
 
 export function AppShell({ route, title, subtitle, children }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <div className="app-shell">
@@ -30,6 +43,7 @@ export function AppShell({ route, title, subtitle, children }: AppShellProps) {
         <Topbar
           route={route}
           onOpenSidebar={() => setSidebarOpen(true)}
+          onOpenSearch={() => setPaletteOpen(true)}
           title={title}
           subtitle={subtitle}
         />
@@ -38,6 +52,7 @@ export function AppShell({ route, title, subtitle, children }: AppShellProps) {
         </main>
       </div>
       <RightPanel route={route} />
+      {paletteOpen ? <CommandPalette open onOpenChange={setPaletteOpen} /> : null}
     </div>
   );
 }

@@ -1,16 +1,23 @@
-import { GraphIcon, MenuIcon, WarningIcon } from '../../components/icons';
-import { ThemeToggle } from '../../components/ThemeToggle';
 import { navigateToGraph } from '../../app/router';
 import type { Route } from '../../app/router';
+import { GraphIcon, MenuIcon, SearchIcon, WarningIcon } from '../../components/icons';
+import { ThemeToggle } from '../../components/ThemeToggle';
 
 interface TopbarProps {
   route: Route;
   onOpenSidebar: () => void;
+  onOpenSearch: () => void;
   title: string;
   subtitle?: string;
 }
 
-export function Topbar({ route, onOpenSidebar, title, subtitle }: TopbarProps) {
+export function Topbar({
+  route,
+  onOpenSidebar,
+  onOpenSearch,
+  title,
+  subtitle,
+}: TopbarProps) {
   const graphActive = route.name === 'graph';
   return (
     <header className="topbar">
@@ -29,6 +36,19 @@ export function Topbar({ route, onOpenSidebar, title, subtitle }: TopbarProps) {
         </div>
         {subtitle ? <p className="truncate text-[11px] text-subtle">{subtitle}</p> : null}
       </div>
+      <button
+        type="button"
+        onClick={onOpenSearch}
+        aria-label="Buscar notas (Ctrl+K)"
+        title="Buscar notas (Ctrl+K)"
+        className="inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-surface px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-fg"
+      >
+        <SearchIcon className="text-[15px]" />
+        <span className="hidden sm:inline">Buscar</span>
+        <kbd className="hidden rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-subtle min-[901px]:inline">
+          Ctrl K
+        </kbd>
+      </button>
       <button
         type="button"
         onClick={() => navigateToGraph(route.name === 'note' ? route.path : undefined)}

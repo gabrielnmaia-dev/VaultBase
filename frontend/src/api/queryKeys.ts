@@ -12,7 +12,8 @@ export const queryKeys = {
   note: (path: string) => ['note', path] as const,
   backlinks: (path: string) => ['backlinks', path] as const,
   tags: ['tags'] as const,
-  search: (q: string, tag?: string) => ['search', q, tag ?? null] as const,
+  search: (q: string, tag?: string, limit = 20) =>
+    ['search', q, tag ?? null, limit] as const,
   graph: (params: GraphParams) => ['graph', params] as const,
   localGraph: (path: string, depth: number) => ['local-graph', path, depth] as const,
 };
