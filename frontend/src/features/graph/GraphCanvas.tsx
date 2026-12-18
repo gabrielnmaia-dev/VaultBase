@@ -104,6 +104,9 @@ export function GraphCanvas({ data, highlightId, onNodeClick }: GraphCanvasProps
       const x = node.x ?? 0;
       const y = node.y ?? 0;
       const radius = node.radius;
+      // Alguns frames podem vir com escala inválida; protege contra NaN para
+      // não perder anéis/rótulos durante o zoom inicial.
+      const scale = Number.isFinite(globalScale) && globalScale > 0 ? globalScale : 1;
       const neighbors = activeHoveredId
         ? getNeighborIds(activeHoveredId, data.links)
         : null;
@@ -119,16 +122,16 @@ export function GraphCanvas({ data, highlightId, onNodeClick }: GraphCanvasProps
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fillStyle = node.color;
       ctx.fill();
-      ctx.lineWidth = 1 / globalScale;
+      ctx.lineWidth = 1 / scale;
       ctx.strokeStyle = colors.stroke;
       ctx.stroke();
 
       if (!node.resolved) {
         // Não resolvidos têm anel tracejado para não confundir com notas reais.
         ctx.beginPath();
-        ctx.setLineDash([2 / globalScale, 2 / globalScale]);
-        ctx.arc(x, y, radius + 1.5 / globalScale, 0, Math.PI * 2);
-        ctx.lineWidth = 1 / globalScale;
+        ctx.setLineDash([2 / scale, 2 / scale]);
+        ctx.arc(x, y, radius + 1.5 / scale, 0, Math.PI * 2);
+        ctx.lineWidth = 1 / scale;
         ctx.strokeStyle = colors.stroke;
         ctx.stroke();
         ctx.setLineDash([]);
@@ -136,18 +139,18 @@ export function GraphCanvas({ data, highlightId, onNodeClick }: GraphCanvasProps
 
       if (isHighlighted || isHovered) {
         ctx.beginPath();
-        ctx.arc(x, y, radius + 2.5 / globalScale, 0, Math.PI * 2);
-        ctx.lineWidth = (isHovered ? 2 : 1.5) / globalScale;
+        ctx.arc(x, y, radius + 2.5 / scale, 0, Math.PI * 2);
+        ctx.lineWidth = (isHovered ? 2 : 1.5) / scale;
         ctx.strokeStyle = isHovered ? colors.label : colors.accent;
         ctx.stroke();
       }
 
-      const fontSize = 10 / globalScale;
+      const fontSize = 10 / scale;
       ctx.font = `${fontSize}px 'Inter Variable', sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillStyle = colors.label;
-      ctx.fillText(truncateLabel(node.title || node.id), x, y + radius + 3 / globalScale);
+      ctx.fillText(truncateLabel(node.title || node.id), x, y + radius + 3 / scale);
       ctx.restore();
     },
     [activeHoveredId, colors, data.links, highlightId],
@@ -190,6 +193,8 @@ export function GraphCanvas({ data, highlightId, onNodeClick }: GraphCanvasProps
     [activeHoveredId],
   );
 
+  // "after" desenha nossa camada por cima do círculo padrão. O modo "replace"
+  // do force-graph atual faz restore extra do canvas e quebra o save/restore.
   return (
     <div
       ref={containerRef}
@@ -205,7 +210,10 @@ export function GraphCanvas({ data, highlightId, onNodeClick }: GraphCanvasProps
           linkSource="source"
           linkTarget="target"
           backgroundColor="transparent"
-          nodeCanvasObjectMode="replace"
+          // O accessor-fn trata string como nome de propriedade do nó; por isso
+          // o modo precisa ser uma função que devolve "after".
+          nodeCanvasObjectMode={() => 'after'}
+          nodeColor={(node) => node.color}
           nodeCanvasObject={drawNode}
           nodePointerAreaPaint={paintPointerArea}
           nodeLabel={(node) => `${node.title}${node.resolved ? '' : ' (não resolvida)'}`}
