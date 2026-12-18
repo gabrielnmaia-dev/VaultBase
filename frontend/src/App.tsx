@@ -6,6 +6,7 @@ import { ErrorBoundary } from './app/ErrorBoundary';
 import { navigateToGraph, useRoute } from './app/router';
 import { ThemeProvider } from './app/ThemeProvider';
 import { GraphIcon } from './components/icons';
+import { DesktopGate } from './features/desktop/DesktopGate';
 import { NoteView } from './features/notes/NoteView';
 
 // O grafo (força + canvas) só é carregado quando a rota é aberta.
@@ -45,7 +46,7 @@ function HomeView() {
   );
 }
 
-export function App() {
+function VaultBaseApp() {
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -95,4 +96,8 @@ export function App() {
       </ThemeProvider>
     </ErrorBoundary>
   );
+}
+
+export function App() {
+  return <DesktopGate>{(session) => <VaultBaseApp key={session} />}</DesktopGate>;
 }
