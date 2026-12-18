@@ -28,3 +28,10 @@ class Backlink(BaseModel):
 
 class RebuildResponse(BaseModel):
     status: str
+
+
+class SearchHit(BaseModel):
+    path: str
+    title: str
+    snippet: str
+    score: float

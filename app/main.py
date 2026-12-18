@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from app import config
-from app.api import health, index, notes, tags
+from app.api import health, index, notes, search, tags
 from app.core.db import get_conn, init_schema
 from app.core.indexer import index_vault
 from app.core.watcher import VaultEventHandler, make_observer
@@ -78,6 +78,7 @@ def create_app(
     app.include_router(notes.router)
     app.include_router(tags.router)
     app.include_router(index.router)
+    app.include_router(search.router)
     return app
 
 
