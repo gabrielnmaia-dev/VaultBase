@@ -20,6 +20,47 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+def test_sidecar_exits_when_parent_disappears(tmp_path):
+    # Simula a morte do processo Tauri sem usar um SIGTERM contra o sidecar:
+    # o wrapper vive pouco e o monitor por PARENT_PID deve pedir shutdown.
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    (vault / "nota.md").write_text("# Nota\n", encoding="utf-8")
+    port = free_port()
+    parent = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)"])
+    log_path = tmp_path / "sidecar.log"
+    env = {
+        **os.environ,
+        "VAULT_PATH": str(vault),
+        "DB_PATH": str(tmp_path / "index.db"),
+        "PORT": str(port),
+        "API_TOKEN": TOKEN,
+        "PARENT_PID": str(parent.pid),
+    }
+    with log_path.open("w") as log_file:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "app.sidecar"],
+            cwd=PROJECT_ROOT,
+            env=env,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+        )
+        try:
+            wait_for_health(port, process)
+            parent.wait(timeout=5)
+            return_code = process.wait(timeout=10)
+            assert return_code in {0, -15}
+            assert process.poll() is not None
+            assert "Processo pai" in log_path.read_text(encoding="utf-8")
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+                parent.wait(timeout=5)
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+
+
 def wait_for_health(port: int, process: subprocess.Popen) -> None:
     deadline = time.monotonic() + 15
     last_error = None

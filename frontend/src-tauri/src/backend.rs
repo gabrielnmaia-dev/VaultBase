@@ -82,13 +82,16 @@ fn start_backend_sync(app: &AppHandle, vault_path: &str) -> Result<BackendInfo, 
 
     let command = app
         .shell()
-        .sidecar("binaries/vaultbase-backend")
+        .sidecar("vaultbase-backend")
         .map_err(|error| format!("Sidecar não encontrado ou não permitido: {error}"))?
         .env("VAULT_PATH", &vault)
         .env("DB_PATH", &db_path)
         .env("PORT", port.to_string())
         .env("API_TOKEN", &token)
         .env("WATCHER_POLLING", "0")
+        // O sidecar monitora o app para não virar órfão se o processo Tauri
+        // for morto sem passar pelo RunEvent::Exit.
+        .env("PARENT_PID", std::process::id().to_string())
         // O fallback de kill encerra também o filho do bootloader onefile.
         .set_process_group(true)
         .kill_on_drop(true);

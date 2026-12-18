@@ -427,7 +427,25 @@ trade-offs e o que reavaliar. Decisões pequenas e óbvias ficaram de fora.
   encerramento deixar órfãos; medir em hardware modesto e no macOS antes de
   distribuir.
 
-## D12 — Token local e TrustedHost no backend compartilhado
+## D12 — Encerramento do sidecar sem processos órfãos
+
+- **Contexto**: PyInstaller onefile cria um bootloader pai e o Python filho. Um
+  kill simples no pai pode deixar o filho órfão; além disso, o RunEvent de saída
+  não é garantido se o processo Tauri for morto.
+- **Alternativas**: confiar no RunEvent::Exit; kill só no PID direto; matar o
+  process group do sidecar; monitorar o PID do app Tauri.
+- **Escolha**: plugin shell cria um process group dedicado e `stop_backend`
+  envia SIGTERM antes do fallback kill do grupo. O sidecar recebe `PARENT_PID`
+  e monitora o Tauri a cada 250 ms, pedindo shutdown gracioso ao Uvicorn quando
+  o app desaparece. Isso cobre também o filho extraído pelo onefile.
+- **Trade-offs**: o monitor usa PID, não um canal de IPC, então reutilização
+  imediata de PID é uma possibilidade remota; Linux e macOS compartilham essa
+  abordagem Unix. A validação no Linux confirmou dois processos vivos durante o
+  uso e nenhum após fechar/matar o app.
+- **Reavaliar**: trocar por death signal nativo/canal explícito se houver
+  evidência de reutilização de PID; validar o mesmo roteiro no macOS.
+
+## D13 — Token local e TrustedHost no backend compartilhado
 
 - **Contexto**: o sidecar é HTTP local e a webview precisa provar que pertence à
   abertura atual do app. Docker/dev deve continuar simples.
