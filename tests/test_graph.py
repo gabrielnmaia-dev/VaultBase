@@ -384,7 +384,7 @@ def graph_client(tmp_path):
     conn.close()
 
     app = create_app(vault_path=vault, db_path=db_path, start_watcher=False)
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url="http://127.0.0.1") as test_client:
         yield test_client
 
 

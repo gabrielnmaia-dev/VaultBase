@@ -1,14 +1,20 @@
+import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config
 from app.api import graph, health, index, notes, search, tags
 from app.core.db import get_conn, init_schema
 from app.core.indexer import index_vault
 from app.core.watcher import VaultEventHandler, make_observer
+from app.security import add_token_authentication
+
+logger = logging.getLogger(__name__)
 
 
 def build_lifespan(
@@ -56,11 +62,19 @@ def create_app(
     db_path: str | Path | None = None,
     start_watcher: bool | None = None,
     watcher_polling: bool | None = None,
+    api_token: str | None = None,
 ) -> FastAPI:
     resolved_vault = (
         Path(vault_path).resolve() if vault_path is not None else config.VAULT_PATH
     )
     resolved_db = Path(db_path).resolve() if db_path is not None else config.DB_PATH
+    # Lê o ambiente a cada create_app para os testes isolarem o token. O
+    # parâmetro explícito permite ao sidecar passar o valor já validado.
+    resolved_token = api_token if api_token is not None else os.getenv("API_TOKEN")
+    if not resolved_token:
+        logger.warning(
+            "API_TOKEN não definido: autenticação desligada (modo dev/Docker)."
+        )
 
     app = FastAPI(
         title="VaultBase",
@@ -73,6 +87,14 @@ def create_app(
     )
     app.state.vault_path = resolved_vault
     app.state.db_path = resolved_db
+
+    add_token_authentication(app, resolved_token)
+    # Adicionado por último para validar o Host antes da autenticação. O
+    # sidecar só escuta loopback; dev/Docker usa estes mesmos hosts via proxy.
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=["127.0.0.1", "localhost"],
+    )
 
     app.include_router(health.router)
     app.include_router(notes.router)

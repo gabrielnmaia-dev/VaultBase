@@ -90,7 +90,7 @@ def test_lifespan_reindexes_on_startup(tmp_path):
         start_watcher=False,
     )
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         response = client.get("/notes")
 
     assert response.status_code == 200
