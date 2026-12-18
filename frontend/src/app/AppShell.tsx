@@ -28,6 +28,7 @@ export function AppShell({ route, title, subtitle, children }: AppShellProps) {
       ) : null}
       <div className="main-column">
         <Topbar
+          route={route}
           onOpenSidebar={() => setSidebarOpen(true)}
           title={title}
           subtitle={subtitle}

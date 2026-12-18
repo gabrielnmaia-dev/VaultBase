@@ -1,13 +1,17 @@
-import { MenuIcon, WarningIcon } from '../../components/icons';
+import { GraphIcon, MenuIcon, WarningIcon } from '../../components/icons';
 import { ThemeToggle } from '../../components/ThemeToggle';
+import { navigateToGraph } from '../../app/router';
+import type { Route } from '../../app/router';
 
 interface TopbarProps {
+  route: Route;
   onOpenSidebar: () => void;
   title: string;
   subtitle?: string;
 }
 
-export function Topbar({ onOpenSidebar, title, subtitle }: TopbarProps) {
+export function Topbar({ route, onOpenSidebar, title, subtitle }: TopbarProps) {
+  const graphActive = route.name === 'graph';
   return (
     <header className="topbar">
       <button
@@ -25,7 +29,18 @@ export function Topbar({ onOpenSidebar, title, subtitle }: TopbarProps) {
         </div>
         {subtitle ? <p className="truncate text-[11px] text-subtle">{subtitle}</p> : null}
       </div>
-      <ThemeToggle />
+      <button
+        type="button"
+        onClick={() => navigateToGraph(route.name === 'note' ? route.path : undefined)}
+        aria-label="Abrir grafo global"
+        title="Grafo global"
+        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-hover hover:text-fg ${
+          graphActive ? 'bg-active text-accent' : 'text-muted'
+        }`}
+      >
+        <GraphIcon className="text-[17px]" />
+      </button>
+      <ThemeToggle className="max-[900px]:hidden" />
     </header>
   );
 }

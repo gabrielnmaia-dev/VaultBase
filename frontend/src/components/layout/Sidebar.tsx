@@ -1,6 +1,13 @@
-import { CloseIcon, GraphIcon, NoteIcon } from '../../components/icons';
-import { navigateHome, navigateToGraph } from '../../app/router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+
+import { rebuildIndex } from '../../api/client';
+import { getApiErrorMessage } from '../../api/errors';
+import { notesQueryOptions, tagsQueryOptions } from '../../api/queryKeys';
+import { navigateToNote } from '../../app/router';
 import type { Route } from '../../app/router';
+import { CloseIcon, NoteIcon, RefreshIcon } from '../../components/icons';
+import { ThemeToggle } from '../../components/ThemeToggle';
 
 interface SidebarProps {
   open: boolean;
@@ -9,74 +16,186 @@ interface SidebarProps {
 }
 
 export function Sidebar({ open, onClose, route }: SidebarProps) {
+  const [tag, setTag] = useState('');
+  const [rebuildMessage, setRebuildMessage] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const queryClient = useQueryClient();
+
+  const tagsQuery = useQuery(tagsQueryOptions());
+  const notesQuery = useQuery(notesQueryOptions(tag || undefined));
+
+  const rebuild = useMutation({
+    mutationFn: rebuildIndex,
+    onSuccess: async (result) => {
+      // O rebuild pode mudar notas, tags, links, busca e grafos; invalidar tudo
+      // evita esquecer alguma query derivada.
+      await queryClient.invalidateQueries();
+      setRebuildMessage({
+        kind: 'success',
+        text: `Índice atualizado (${result.status}).`,
+      });
+    },
+    onError: (error) => {
+      setRebuildMessage({
+        kind: 'error',
+        text: `Falha ao reindexar: ${getApiErrorMessage(error)}`,
+      });
+    },
+  });
+
+  const onRebuild = () => {
+    setRebuildMessage(null);
+    rebuild.mutate();
+  };
+
   return (
     <aside className="sidebar" data-open={open} aria-label="Barra lateral">
       <div className="flex h-12 items-center justify-between gap-2 border-b border-border px-3">
-        <button
-          type="button"
-          onClick={() => {
-            navigateHome();
-            onClose();
-          }}
-          className="flex items-center gap-2 rounded-md px-1 py-1 text-left text-sm font-semibold tracking-tight text-fg"
-        >
+        <div className="flex items-center gap-2 text-sm font-semibold tracking-tight text-fg">
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
             <NoteIcon className="text-[15px]" />
           </span>
           VaultBase
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fechar barra lateral"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg min-[901px]:hidden"
-        >
-          <CloseIcon />
-        </button>
+        </div>
+        <div className="flex items-center gap-1">
+          <ThemeToggle className="min-[901px]:hidden" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar barra lateral"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg min-[901px]:hidden"
+          >
+            <CloseIcon />
+          </button>
+        </div>
       </div>
 
-      <nav className="flex flex-col gap-1 p-2" aria-label="Navegação">
+      <div className="space-y-2 border-b border-border p-3">
+        <div>
+          <label
+            htmlFor="sidebar-tag-filter"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-subtle"
+          >
+            Filtrar por tag
+          </label>
+          <select
+            id="sidebar-tag-filter"
+            value={tag}
+            onChange={(event) => setTag(event.target.value)}
+            className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-fg outline-none focus-visible:border-accent"
+          >
+            <option value="">Todas as tags</option>
+            {(tagsQuery.data ?? []).map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <button
           type="button"
-          onClick={() => {
-            navigateHome();
-            onClose();
-          }}
-          className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] ${
-            route.name === 'home'
-              ? 'bg-active text-fg'
-              : 'text-muted hover:bg-hover hover:text-fg'
-          }`}
+          onClick={onRebuild}
+          disabled={rebuild.isPending}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-fg transition-colors hover:border-border-strong hover:bg-hover disabled:opacity-60"
         >
-          <NoteIcon className="text-[15px]" />
-          Início
+          <RefreshIcon
+            className={`text-[15px] ${rebuild.isPending ? 'animate-spin' : ''}`}
+          />
+          {rebuild.isPending ? 'Reindexando…' : 'Reindexar'}
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            navigateToGraph(route.name === 'note' ? route.path : undefined);
-            onClose();
-          }}
-          className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] ${
-            route.name === 'graph'
-              ? 'bg-active text-fg'
-              : 'text-muted hover:bg-hover hover:text-fg'
-          }`}
-        >
-          <GraphIcon className="text-[15px]" />
-          Grafo global
-        </button>
-      </nav>
 
-      <div className="mx-3 border-t border-border" />
+        {rebuildMessage ? (
+          <p
+            role="status"
+            aria-live="polite"
+            className={`text-xs ${
+              rebuildMessage.kind === 'success' ? 'text-success' : 'text-danger'
+            }`}
+          >
+            {rebuildMessage.text}
+          </p>
+        ) : null}
+      </div>
 
-      <div className="flex-1 overflow-y-auto p-3">
-        <p className="text-[11px] font-medium uppercase tracking-wider text-subtle">
-          Notas
-        </p>
-        <p className="mt-2 text-xs text-muted">
-          A lista de notas aparece aqui no próximo passo.
-        </p>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex items-center justify-between px-3 pb-1.5 pt-3">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-subtle">
+            Notas
+          </span>
+          {notesQuery.data ? (
+            <span className="text-[11px] tabular-nums text-subtle">
+              {notesQuery.data.length}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+          {notesQuery.isPending ? (
+            <div className="space-y-2 p-1" aria-label="Carregando notas">
+              {Array.from({ length: 6 }, (_, index) => (
+                <div key={index} className="animate-pulse rounded-lg bg-hover p-2">
+                  <div className="h-3 w-2/3 rounded bg-border" />
+                  <div className="mt-1.5 h-2.5 w-1/2 rounded bg-border/70" />
+                </div>
+              ))}
+            </div>
+          ) : notesQuery.isError ? (
+            <div className="rounded-lg border border-danger/30 bg-danger-soft p-3 text-xs text-danger">
+              <p>
+                {getApiErrorMessage(
+                  notesQuery.error,
+                  'Não foi possível carregar as notas.',
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => void notesQuery.refetch()}
+                className="mt-2 rounded-md border border-danger/40 px-2 py-1 font-medium hover:bg-danger/10"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          ) : notesQuery.data.length === 0 ? (
+            <p className="px-1 py-2 text-xs text-muted">
+              {tag
+                ? `Nenhuma nota com a tag “${tag}”.`
+                : 'Nenhuma nota indexada. Use “Reindexar” para ler a vault.'}
+            </p>
+          ) : (
+            <ul className="space-y-0.5" aria-label="Lista de notas">
+              {notesQuery.data.map((note) => {
+                const active = route.name === 'note' && route.path === note.path;
+                return (
+                  <li key={note.path}>
+                    <button
+                      type="button"
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => {
+                        navigateToNote(note.path);
+                        onClose();
+                      }}
+                      className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
+                        active
+                          ? 'bg-active text-fg'
+                          : 'text-muted hover:bg-hover hover:text-fg'
+                      }`}
+                    >
+                      <span className="block truncate text-[13px] font-medium">
+                        {note.title}
+                      </span>
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-subtle">
+                        {note.path}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </div>
     </aside>
   );
