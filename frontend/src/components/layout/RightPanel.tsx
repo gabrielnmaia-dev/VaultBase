@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { noteQueryOptions } from '../../api/queryKeys';
 import type { Route } from '../../app/router';
+import { BacklinksPanel } from '../../features/backlinks/BacklinksPanel';
 import { NoteProperties } from '../../features/notes/NoteProperties';
 
 interface RightPanelProps {
@@ -50,7 +51,7 @@ export function RightPanel({ route }: RightPanelProps) {
           value="backlinks"
           className="flex-1 overflow-y-auto p-3 text-xs text-muted outline-none"
         >
-          {notePath ? 'Os backlinks da nota aparecerão aqui.' : <EmptyPanelMessage />}
+          {notePath ? <BacklinksPanel path={notePath} /> : <EmptyPanelMessage />}
         </Tabs.Content>
 
         <Tabs.Content

@@ -434,6 +434,27 @@ a:hover {
   color: var(--vb-accent-strong);
 }
 
+.markdown-body .wikilink {
+  padding: 0 1px;
+  border-radius: 3px;
+  color: var(--vb-accent);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--vb-accent) 45%, transparent);
+}
+
+.markdown-body a.wikilink:hover {
+  background: var(--vb-accent-soft);
+  color: var(--vb-accent-strong);
+  text-decoration: none;
+}
+
+.markdown-body .wikilink-unresolved {
+  color: var(--vb-muted);
+  border-bottom: 1px dashed var(--vb-border-strong);
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
 .markdown-body img {
   max-width: 100%;
   border-radius: 8px;

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { getApiErrorMessage } from '../../api/errors';
-import { noteQueryOptions } from '../../api/queryKeys';
+import { noteQueryOptions, notesQueryOptions } from '../../api/queryKeys';
 import { ArrowLeftIcon } from '../../components/icons';
 import { navigateHome } from '../../app/router';
 import { NoteMarkdown } from './NoteMarkdown';
@@ -25,6 +25,9 @@ function NoteSkeleton() {
 
 export function NoteView({ path }: { path: string }) {
   const noteQuery = useQuery(noteQueryOptions(path));
+  // A lista completa resolve wikilinks no cliente enquanto a API não devolve
+  // o caminho resolvido de cada link (ver docs/BACKEND_GAPS.md).
+  const notesQuery = useQuery(notesQueryOptions());
 
   if (noteQuery.isPending) return <NoteSkeleton />;
 
@@ -85,7 +88,7 @@ export function NoteView({ path }: { path: string }) {
           </ul>
         ) : null}
       </header>
-      <NoteMarkdown body={note.body} />
+      <NoteMarkdown body={note.body} notes={notesQuery.data ?? []} />
     </article>
   );
 }

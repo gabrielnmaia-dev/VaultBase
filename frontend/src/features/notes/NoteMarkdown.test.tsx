@@ -57,4 +57,57 @@ describe('NoteMarkdown', () => {
       expect(link.getAttribute('href') ?? '').not.toMatch(/^javascript:/i);
     }
   });
+
+  it('transforma wikilinks em links navegáveis com alias e seção', () => {
+    const notes = [{ path: 'Nota.md' }, { path: 'sub/Outra.md' }];
+    const body = [
+      'Veja [[Nota]], [[Nota|apelido]] e [[Outra#Seção]].',
+      '',
+      'Quebrado: [[Inexistente]].',
+    ].join('\n');
+
+    render(<NoteMarkdown body={body} notes={notes} />);
+
+    const nota = screen.getByRole('link', { name: 'Nota' });
+    expect(nota).toHaveAttribute('href', '#/note/Nota.md');
+    expect(nota).toHaveClass('wikilink');
+
+    const apelido = screen.getByRole('link', { name: 'apelido' });
+    expect(apelido).toHaveAttribute('href', '#/note/Nota.md');
+
+    const secao = screen.getByRole('link', { name: 'Outra#Seção' });
+    expect(secao).toHaveAttribute('href', '#/note/sub/Outra.md');
+
+    const unresolved = screen.getByText('Inexistente');
+    expect(unresolved.tagName).toBe('SPAN');
+    expect(unresolved).toHaveClass('wikilink-unresolved');
+    expect(unresolved.closest('a')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Inexistente' })).toBeNull();
+  });
+
+  it('ignora wikilinks em code fences, crases inline e embeds', () => {
+    const notes = [{ path: 'Nota.md' }];
+    const body = [
+      'Fora [[Nota]]',
+      '',
+      '```md',
+      '[[Nota]] dentro da fence',
+      '```',
+      '',
+      'Inline `[[Nota]]` não vira link.',
+      '',
+      'Embed ![[Nota]] não vira link.',
+    ].join('\n');
+
+    const { container } = render(<NoteMarkdown body={body} notes={notes} />);
+
+    const links = screen.getAllByRole('link', { name: 'Nota' });
+    expect(links).toHaveLength(1);
+    expect(container.querySelector('pre')?.textContent).toContain('[[Nota]]');
+    const inlineCode = Array.from(container.querySelectorAll('code')).find(
+      (code) => code.closest('pre') === null,
+    );
+    expect(inlineCode?.textContent).toBe('[[Nota]]');
+    expect(screen.getByText(/!\[\[Nota\]\]/)).toBeInTheDocument();
+  });
 });
