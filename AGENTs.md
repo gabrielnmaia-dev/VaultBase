@@ -62,13 +62,17 @@ app/
 │   ├── health.py
 │   ├── notes.py
 │   ├── tags.py
-│   └── index.py
+│   ├── index.py
+│   ├── search.py      # busca full-text
+│   └── graph.py       # grafo de links
 ├── services/          # casos de uso; orquestram core + db
 └── core/              # lógica pura, sem HTTP
     ├── parser.py      # lê .md -> dict (título, tags, props, links, corpo)
-    ├── db.py          # conexão e schema SQLite
+    ├── db.py          # conexão e schema SQLite (inclui FTS5)
     ├── indexer.py     # vault -> SQLite (incremental)
     ├── vault.py       # operações de arquivo seguras (resolver caminho, ler, escrever atômico)
+    ├── search.py      # consulta FTS5 (match, snippet, bm25)
+    ├── graph.py       # resolução de links e montagem do grafo
     └── watcher.py     # observa a vault e reindexa (watchdog)
 tests/                 # espelha a estrutura de app/
 docs/
@@ -87,7 +91,7 @@ docs/
 - Caminhos de nota na API e no banco são **relativos à vault**, com `/` (use `Path.as_posix()`).
 - Sem estado global mutável. Conexão do SQLite é criada **por requisição** (`Depends` com `yield`
   e `close()` no `finally`), porque o `sqlite3` não é compartilhável entre threads.
-- `PRAGMA foreign_keys = ON` e `PRAGMA journal_mode = WAL` em toda conexão.
+- `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL` e `PRAGMA synchronous = NORMAL` em toda conexão.
 - Erros de domínio viram exceções próprias em `core/`; a camada `api/` traduz para HTTP.
 - Logging com o módulo `logging`, sem `print`.
 
@@ -109,7 +113,11 @@ docs/
 - Tags: lista em `tags` (aceitar string única e normalizar para lista).
 - Props: demais chaves do frontmatter. Listas e dicts são serializados como JSON texto no banco.
 - Links: `[[Alvo]]`, `[[Alvo|alias]]`, `[[Alvo#seção]]` -> guardar apenas `Alvo`.
-  Resolução de alvo é pelo **nome do arquivo**, sem diferenciar maiúsculas de minúsculas.
+  O alvo pode incluir caminho (`[[pasta/Nota]]`, `[[Nota.md]]`). Resolução: por
+  **nome do arquivo** (stem) e, se o alvo tiver caminho, por **sufixo do path**,
+  sem diferenciar maiúsculas de minúsculas.
+- Embeds `![[arquivo]]` são ignorados nesta fase (não viram link nem aresta).
+  Links dentro de code fences e de crases inline também são ignorados.
 - YAML inválido em uma nota **não pode** derrubar a indexação: logar aviso e seguir.
 
 ## 9. Testes
@@ -120,36 +128,48 @@ docs/
   arquivo em `.trash/`, YAML quebrado, nota removida do disco, nota editada (sem duplicar),
   tentativa de path traversal.
 
-## 10. Escopo da tarefa atual: esqueleto da Fase 1
+## 10. Escopo da tarefa atual: Fase 1.5 — busca, links e grafo
 
-Já existem e **não devem ser reescritos do zero**: `core/parser.py`, `core/db.py`,
-`core/indexer.py` (com testes do parser). Corrija, não substitua.
+A Fase 1 (esqueleto somente leitura) está concluída. A Fase 1.5 amplia o backend
+sem sair do local-first e sem escrita de notas:
 
-**Bugs conhecidos a corrigir no indexador** (cada um com teste):
-1. `props` com valor lista/dict/data quebra o `sqlite3` -> serializar para texto.
-2. `LINK_RE` captura `Alvo|alias` e `Alvo#seção` inteiros -> extrair só `Alvo`
-   (idealmente reaproveitar o resultado do `parse_note`, uma única fonte da verdade).
-3. `rglob("*.md")` inclui `.trash/` e pastas ocultas -> ignorar.
-4. Uma nota com erro de parse derruba `index_vault` -> `try/except` com log.
-5. Ler `st_mtime` **antes** de parsear.
-6. Guardar o nome do arquivo (stem) em `notes` e comparar links com `COLLATE NOCASE`.
+### A. Pendências da revisão da Fase 1 (cada uma com teste que falha antes)
 
-**Entregar:**
-- `core/vault.py`, `deps.py`, `services/` e os routers abaixo.
-- Endpoints (somente leitura + reindex):
-  - `GET /health`
-  - `GET /notes` (filtro opcional por `tag`)
-  - `GET /notes/{path:path}` (nota + tags + props + links)
-  - `GET /notes/{path:path}/backlinks`
-  - `GET /tags`
-  - `POST /index/rebuild`
-- Reindexação ao subir a aplicação (`lifespan`) e `core/watcher.py` com opção de
-  `PollingObserver` (eventos de arquivo não chegam em bind mount no Docker Desktop do Mac).
-- Schemas Pydantic só na camada `api/`.
+1. Links com caminho: `[[pasta/Nota]]`, `[[pasta/Nota|alias]]` e `[[Nota.md]]`
+   são indexados e resolvidos; o alvo cru é preservado para diagnóstico.
+2. Embeds `![[arquivo]]` são ignorados nesta fase (não viram link).
+3. Links dentro de crases inline (`` `[[x]]` ``) são ignorados, além dos code fences.
+4. Symlink dentro da vault apontando para fora não pode ser indexado nem derrubar
+   `index_vault`.
+5. `PRAGMA synchronous = NORMAL` em toda conexão.
 
-**Fora de escopo agora (não implementar):** escrita/edição de notas pela API, busca full-text,
-embeddings/RAG, agentes, servidor MCP, autenticação, UI. Deixe apenas pontos de extensão
-claros e documente-os.
+### B. Busca full-text (FTS5)
+
+- Tabela virtual `notes_fts(path UNINDEXED, title, body)` com
+  `tokenize = 'unicode61 remove_diacritics 2'`, mantida por triggers na `notes`
+  e ligada pelo `rowid` (delete por rowid, nunca por path).
+- `core/search.py`: `build_match_query` e `search_notes` com `snippet()` e
+  `bm25` (pesos path 0.0, title 5.0, body 1.0).
+- `GET /search?q=&tag=&limit=&offset=` com `SearchHit(path, title, snippet, score)`.
+- Nunca rodar `VACUUM` no índice.
+
+### C. Resolução de links e grafo
+
+- Resolução determinística: stem sem diferenciar maiúsculas; alvo com caminho
+  casa por sufixo do path; empate escolhe o caminho mais curto e depois a ordem
+  alfabética.
+- `GET /graph` com `tag`, `folder`, `include_unresolved`, `include_orphans` e
+  `max_nodes`; `GET /graph/local?path=&depth=` (BFS não direcionado, depth ≤ 3).
+- Nós, arestas e `degree` sem duplicatas; auto-links ignorados; nós não
+  resolvidos só com `include_unresolved=true`.
+- Montagem em lote (sem N+1), com teste de performance em vault de 2000 notas.
+
+**Entregar:** testes vermelhos antes de cada correção; um commit por passo;
+`pytest` e `ruff check .` verdes; `docs/ARCHITECTURE.md` com os fluxos de busca e
+grafo; `docs/DECISIONS.md` com as decisões e trade-offs.
+
+**Fora de escopo agora (não implementar):** escrita/edição de notas pela API,
+tipos de propriedades, embeddings/RAG, agentes, servidor MCP, autenticação, UI.
 
 ## 11. Como trabalhar
 
@@ -177,7 +197,7 @@ claros e documente-os.
 
 ## 13. Próximas fases (para orientar o design, sem implementar)
 
-- Fase 2: escrita atômica de notas, busca full-text (FTS5), propriedades tipadas e views salvas.
+- Fase 2: escrita atômica de notas, propriedades tipadas e views salvas.
 - Fase 3: servidor MCP expondo a vault + agentes (organizador de inbox, resumo diário) com diff e aprovação.
 - Fase 4: embeddings locais (sqlite-vec) e "pergunte à sua vault".
 - Fase 5: casca em Tauri, backend como sidecar.
