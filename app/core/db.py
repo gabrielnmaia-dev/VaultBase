@@ -54,6 +54,9 @@ def get_conn(
     # o watcher e o endpoint de rebuild acessam o banco ao mesmo tempo.
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
+    # NORMAL reduz fsync por transação; com WAL, o risco é perder as últimas
+    # transações em queda de energia, aceitável para um índice reconstruível.
+    conn.execute("PRAGMA synchronous = NORMAL")
     conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.db import get_conn, init_schema
+from app.core.db import SCHEMA_VERSION, get_conn, init_schema
 from app.deps import get_db, get_vault_path
 
 
@@ -35,6 +35,8 @@ def test_get_conn_uses_wal_and_foreign_keys(tmp_path):
 
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    # NORMAL = 1; com WAL, é seguro o suficiente para um índice descartável.
+    assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1
 
     init_schema(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
