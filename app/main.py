@@ -28,10 +28,12 @@ def build_lifespan(
             conn.close()
 
         observer = None
+        handler = None
         if start_watcher:
+            handler = VaultEventHandler(vault_path, db_path)
             observer = make_observer(watcher_polling)
             observer.schedule(
-                VaultEventHandler(vault_path, db_path),
+                handler,
                 str(vault_path),
                 recursive=True,
             )
@@ -43,6 +45,8 @@ def build_lifespan(
             if observer is not None:
                 observer.stop()
                 observer.join()
+            if handler is not None:
+                handler.close()
 
     return lifespan
 

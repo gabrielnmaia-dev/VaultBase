@@ -39,14 +39,22 @@ CREATE INDEX IF NOT EXISTS idx_links_target_nocase ON links(target COLLATE NOCAS
 """
 
 
-def get_conn(db_path: str | Path) -> sqlite3.Connection:
+def get_conn(
+    db_path: str | Path, check_same_thread: bool = True
+) -> sqlite3.Connection:
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    # O watcher usa uma conexão de longa duração a partir de threads de timer,
+    # por isso abre com check_same_thread=False e serializa os acessos com lock.
+    conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
     # Precisa ser por conexão; o sqlite3 não herda PRAGMA entre conexões.
+    # foreign_keys ativa integridade referencial (cascade). WAL permite leitura
+    # concorrente com escrita. busy_timeout evita "database is locked" quando
+    # o watcher e o endpoint de rebuild acessam o banco ao mesmo tempo.
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 
 
