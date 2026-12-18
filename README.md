@@ -4,19 +4,26 @@ Backend local-first para uma vault de notas em Markdown. Junta a simplicidade do
 Obsidian (arquivos `.md`, links `[[ ]]`, backlinks, sem lock-in) com a ideia de
 propriedades do Notion, mantendo os arquivos como fonte da verdade.
 
-**Status:** Fase 1, somente leitura de notas. O SQLite é apenas um índice e pode
-ser apagado e reconstruído a qualquer momento.
+**Status:** Fases 1 e 1.5, somente leitura de notas. O SQLite é apenas um índice
+e pode ser apagado e reconstruído a qualquer momento.
 
 ## O que já funciona
 
-- Indexação incremental de uma vault em SQLite.
-- Extração de título, tags, propriedades e links `[[Alvo]]`, `[[Alvo|alias]]` e
-  `[[Alvo#seção]]`.
-- Backlinks por nome de arquivo, sem diferenciar maiúsculas de minúsculas.
-- API HTTP local com notas, tags, backlinks e rebuild do índice.
+- Indexação incremental de uma vault em SQLite (schema v2).
+- Extração de título, tags, propriedades e links `[[Alvo]]`, `[[Alvo|alias]]`,
+  `[[Alvo#seção]]`, `[[pasta/Nota]]` e `[[Nota.md]]`.
+- Embeds `![[arquivo]]` e links em code fences/crases inline são ignorados.
+- Resolução de links por stem ou sufixo de path, sem diferenciar maiúsculas;
+  backlinks usam a mesma resolução (auto-links ignorados).
+- Busca full-text com FTS5 (`unicode61 remove_diacritics 2`), prefixo na última
+  palavra, snippet no corpo e ranking `bm25` (título pesa mais que o corpo).
+- Grafo global (`/graph`) com filtros de tag/pasta, órfãos, nós não resolvidos e
+  truncamento; grafo local (`/graph/local`) por BFS não direcionado.
+- API HTTP local com notas, tags, backlinks, busca, grafo e rebuild do índice.
 - Reindexação automática ao subir a aplicação.
-- Watcher opcional, com `PollingObserver` para bind mounts no Docker Desktop.
-- Caminhos validados contra path traversal e symlinks para fora da vault.
+- Watcher opcional com debounce, e `PollingObserver` para bind mounts no Docker Desktop.
+- Caminhos validados contra path traversal e symlinks para fora da vault; symlinks
+  para fora são ignorados pelo indexador.
 - Testes com vault e banco temporários; a vault real nunca é tocada.
 
 ## Stack
@@ -58,6 +65,9 @@ Mais detalhes em [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) e decisões em
 | `GET` | `/notes/{path}` | Detalhe da nota: corpo, tags, props e links. |
 | `GET` | `/notes/{path}/backlinks` | Notas que apontam para ela. |
 | `GET` | `/tags` | Lista de tags únicas. |
+| `GET` | `/search` | Busca full-text. Params: `q`, `tag`, `limit` (1–50), `offset`. |
+| `GET` | `/graph` | Grafo da vault. Params: `tag`, `folder`, `include_unresolved`, `include_orphans`, `max_nodes` (1–10000). |
+| `GET` | `/graph/local` | Subgrafo por BFS. Params: `path`, `depth` (1–3). |
 | `POST` | `/index/rebuild` | Reconstrói o índice a partir da vault. |
 
 Caminhos são relativos à vault e usam `/`, por exemplo `sub/nota.md`.
@@ -95,19 +105,23 @@ curl "http://127.0.0.1:8000/notes?tag=projeto"
 curl http://127.0.0.1:8000/notes/ideia.md
 curl http://127.0.0.1:8000/notes/ideia.md/backlinks
 curl http://127.0.0.1:8000/tags
+curl "http://127.0.0.1:8000/search?q=obsidian&limit=10"
+curl "http://127.0.0.1:8000/graph?tag=projeto"
+curl "http://127.0.0.1:8000/graph/local?path=ideia.md&depth=1"
 curl -X POST http://127.0.0.1:8000/index/rebuild
 ```
 
 ## Como a indexação funciona
 
 1. A aplicação varre `vault/**/*.md`, ignorando qualquer pasta ou arquivo que
-   comece com `.` (`.trash`, `.obsidian`, `.git`).
+   comece com `.` (`.trash`, `.obsidian`, `.git`) e symlinks que resolvem para
+   fora da vault.
 2. Compara o `mtime` do arquivo com `notes.updated_at`; só reindexa o que mudou.
 3. Em uma transação por nota, apaga as filhas e faz upsert da nota, tags, props
-   e links.
+   e links; triggers em `notes` mantêm a tabela FTS `notes_fts` em sincronia.
 4. Remove do banco os caminhos que não existem mais no disco.
-5. O watcher reindexa em `created`/`modified`, remove em `deleted` e troca o
-   caminho em `moved`.
+5. O watcher reindexa em `created`/`modified` (com debounce), remove em
+   `deleted` e troca o caminho em `moved`.
 
 YAML inválido em uma nota gera aviso de log e não derruba a indexação das demais.
 
@@ -119,9 +133,11 @@ YAML inválido em uma nota gera aviso de log e não derruba a indexação das de
 | `tags` | `note_path` + `tag`. |
 | `props` | `note_path` + `key` + `value` em texto (listas/dicts/datas serializados). |
 | `links` | `source_path` + `target` cru, sem alias/seção. |
+| `notes_fts` | Tabela virtual FTS5 (`path UNINDEXED`, `title`, `body`), ligada por `notes.rowid`. |
 
 As tabelas filhas usam `ON DELETE CASCADE`. O schema é versionado por
-`PRAGMA user_version`; quando a versão muda, o índice é recriado.
+`PRAGMA user_version` (atual: 2); quando a versão muda, o índice (incluindo FTS
+e triggers) é recriado. Nunca se roda `VACUUM` no índice.
 
 ## Desenvolvimento
 
@@ -141,7 +157,7 @@ app/
 ├── deps.py          # conexão SQLite por requisição
 ├── api/             # routers e schemas Pydantic
 ├── services/        # casos de uso
-└── core/            # parser, vault, db, indexer e watcher
+└── core/            # parser, vault, db, indexer, search, graph e watcher
 tests/               # testes com tmp_path
 docs/                # arquitetura, decisões e plano
 vault/               # vault de exemplo
@@ -156,8 +172,8 @@ data/                # índice SQLite (ignorado no git)
 - Nenhum conteúdo de nota é logado.
 - Sem telemetria.
 
-Fora de escopo nesta fase: escrita/edição de notas pela API, busca full-text,
-embeddings, agentes, MCP, autenticação e UI.
+Fora de escopo nesta fase: escrita/edição de notas pela API, propriedades
+tipadas, embeddings, agentes, MCP, autenticação e UI.
 
 ## Commits
 

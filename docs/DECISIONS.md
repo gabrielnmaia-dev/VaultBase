@@ -215,16 +215,216 @@ trade-offs e o que reavaliar. Decisões pequenas e óbvias ficaram de fora.
 - **Reavaliar**: se precisar de testes de integração com uma vault fixa, usar
   fixture explicitamente separada.
 
+## D21 — Embeds `![[...]]` ignorados na Fase 1.5
+
+- **Contexto**: o parser antigo capturava `![[arquivo]]` como link. O modelo só
+  indexa notas `.md`; embeds costumam apontar para imagens/PDFs.
+- **Alternativas**: ignorar; marcar com uma coluna `links.kind` (`link`/`embed`).
+- **Escolha**: ignorar no parser com lookbehind no `LINK_RE`; embeds não viram
+  link, backlink nem aresta.
+- **Trade-offs**: transclusão de nota (`![[Nota]]`) fica fora do grafo e dos
+  backlinks; o cliente não distingue embeds. Marcar exigiria schema, contrato de
+  `/notes/{path}` e um consumidor que ainda não existe.
+- **Reavaliar**: quando anexos entrarem no escopo; aí `links.kind` passa a fazer
+  sentido e embeds resolvíveis podem virar aresta.
+
+## D22 — Resolver links na consulta, não gravar `target_path`
+
+- **Contexto**: criar, remover ou renomear uma nota pode mudar a resolução de
+  links de **outras** notas (stem duplicado, caminho que passa a existir).
+- **Alternativas**: (a) gravar `links.target_path` na indexação; (b) manter só o
+  alvo cru e resolver na consulta, em lote.
+- **Escolha**: (b). `core.graph.resolve_links` carrega notas (path, stem) e
+  links em duas consultas e resolve os alvos em Python.
+- **Trade-offs**: (a) deixaria consultas mais simples, mas exigiria re-resolver
+  a vault inteira a cada nota criada/removida/renomeada (ou aceitar links
+  desatualizados) e um passe global no watcher; (b) custa O(notas + links) por
+  requisição de grafo/backlinks e memória proporcional, medido em ~32 ms para
+  2000 notas. Também não há coluna para diagnóstico além do alvo cru.
+- **Reavaliar**: se a vault crescer muito ou o grafo virar hot path; materializar
+  `target_path` com um passe global de re-resolução e documentar a janela de
+  inconsistência.
+
+## D23 — Regra determinística de resolução de alvo
+
+- **Contexto**: links podem ser `[[Alvo]]`, `[[Alvo|alias]]`, `[[pasta/Nota]]`,
+  `[[Nota.md]]`, com ou sem seção, e o mesmo stem pode existir em pastas
+  diferentes.
+- **Alternativas**: resolver só por stem; normalizar tudo (inclusive path) para
+  minúsculas no banco; usar a primeira nota encontrada.
+- **Escolha**: normalizar o alvo (`strip` e remover sufixo `.md`
+  case-insensitive); se contém `/`, casar por **sufixo do path**; senão, por
+  **stem**; sempre sem diferenciar maiúsculas. Empate: menor `len(path)` e depois
+  ordem alfabética. `links.target` mantém o alvo cru.
+- **Trade-offs**: stems repetidos continuam ambíguos (escolha determinística,
+  como no Obsidian); `[[sub/Outra]]` **não** cai para `Outra.md` na raiz porque
+  não há fallback de path para stem; links quebrados ficam não resolvidos até a
+  nota aparecer.
+- **Reavaliar**: se o produto quiser fallback path→stem ou preferência pela nota
+  aberta/recente.
+
+## D24 — Backlinks reutilizam a resolução do grafo
+
+- **Contexto**: a query antiga de backlinks comparava `links.target` com o
+  `stem` da nota; `[[pasta/Nota]]` e `[[Nota.md]]` não geravam backlink e um
+  auto-link aparecia como backlink de si mesmo.
+- **Alternativas**: duplicar a regra em SQL (LIKE/sufixo); reutilizar
+  `resolve_links`.
+- **Escolha**: reutilizar `core.graph.resolve_links` em
+  `services.notes.get_backlinks`, filtrando `target_path == rel` e
+  `source != rel`.
+- **Trade-offs**: cada backlink carrega todos os links da vault; aceitável na
+  escala local e garante uma única fonte de verdade para resolução. A query usa
+  o índice em memória, não o `idx_links_target_nocase`.
+- **Reavaliar**: se backlinks forem muito frequentes, criar consulta SQL dedicada
+  sobre `target_path` materializado.
+
+## D25 — FTS5 independente vinculada por `rowid` e triggers
+
+- **Contexto**: busca full-text sem dependência nova; o SQLite da imagem já tem
+  FTS5 (3.55) e o índice é descartável.
+- **Alternativas**: FTS5 *external content* com triggers; FTS5 contentless;
+  tabela virtual independente.
+- **Escolha**: tabela virtual independente
+  `notes_fts(path UNINDEXED, title, body)` com
+  `tokenize = 'unicode61 remove_diacritics 2'`, ligada a `notes.rowid`. Triggers
+  `AFTER INSERT/UPDATE/DELETE` em `notes` mantêm a FTS; `UPDATE` apaga por
+  `old.rowid` e reinsere por `new.rowid`; `DELETE` usa `old.rowid`, **nunca**
+  `path`. `path` é `UNINDEXED` (não é buscável).
+- **Trade-offs**: duplica título/corpo no arquivo do banco; triggers adicionam
+  custo a cada escrita; apagar por rowid depende de `notes` continuar com rowid
+  (não usar `WITHOUT ROWID`). Em troca, a FTS não depende de `path` e sobrevive
+  a qualquer renomeação lógica.
+- **Reavaliar**: se o tamanho do índice virar problema, migrar para external
+  content (com garantia de rebuild) ou contentless.
+
+## D26 — Schema v2, migração destrutiva e nunca rodar `VACUUM`
+
+- **Contexto**: a FTS5 e os triggers exigem mudança de schema; o banco é só um
+  índice reconstruível.
+- **Alternativas**: migração incremental; derrubar e recriar; rodar `VACUUM`
+  depois da migração.
+- **Escolha**: `SCHEMA_VERSION = 2`; quando a versão é menor, derruba triggers,
+  `notes_fts`, `links`, `props`, `tags` e `notes` e recria tudo. A próxima
+  indexação (startup ou rebuild) repopula. **Nunca se roda `VACUUM` no índice.**
+- **Trade-offs**: atualizar o código apaga o índice local e reindexa a vault;
+  `VACUUM` bloquearia o banco e reescreveria o arquivo inteiro, então espaço de
+  tombstones/segmentos antigos da FTS só é recuperado recriando o arquivo. Como o
+  banco é descartável, apagar `data/index.db` resolve.
+- **Reavaliar**: se o índice passar a guardar dados caros de reconstruir
+  (embeddings), trocar por migrações incrementais.
+
+## D27 — Consulta de busca parametrizada, snippet e score negativo
+
+- **Contexto**: entrada livre pode conter `c++`, aspas, `-`, `:`, parênteses; o
+  FTS5 interpreta esses símbolos como operadores.
+- **Alternativas**: sanitizar removendo símbolos; montar sintaxe FTS com AND/OR;
+  citar cada palavra e usar `*` na última.
+- **Escolha**: `build_match_query` extrai palavras com `\w+`, coloca cada uma
+  entre aspas duplas, adiciona `*` só na última (prefixo) e une com espaço (AND).
+  Sem palavras -> `None` -> `200` com `[]`. O SQL é sempre parametrizado.
+  `snippet(notes_fts, 2, '', '', '…', 30)` devolve texto puro sem realce;
+  `bm25(notes_fts, 0.0, 5.0, 1.0)` com pesos path 0, título 5, corpo 1, ordenado
+  crescente. O `score` exposto é o `bm25` cru (negativo; menor = melhor).
+- **Trade-offs**: só a última palavra é prefixo; não há OR/NEAR; `remove_diacritics
+  2` faz `reuniao` casar `reunião`, mas também pode aproximar palavras que só
+  diferem por acento; quando o termo só aparece no título o snippet do corpo vem
+  vazio; o cliente precisa inverter o score se quiser "maior é melhor".
+- **Reavaliar**: se a UI precisar realce, operadores booleanos ou prefixo em
+  todas as palavras.
+
+## D28 — Grafo global: filtros depois da resolução e truncamento por `degree`
+
+- **Contexto**: `/graph` tem filtros de tag/pasta, órfãos, não resolvidos e
+  limite de nós.
+- **Alternativas**: filtrar durante a resolução; resolver tudo e filtrar nós.
+- **Escolha**: resolver todos os links (D22), filtrar nós por tag e por pasta
+  (prefixo com fronteira de pasta: `sub` não casa `submarino.md`); arestas só
+  entre nós visíveis; auto-links ignorados; pares (source, target) deduplicados
+  (arestas recíprocas continuam duas); `degree` = entradas + saídas no conjunto
+  visível, calculado antes do truncamento; `include_orphans=true` por padrão;
+  `include_unresolved` cria `unresolved:<alvo em minúsculas>` (título = primeiro
+  alvo cru, sem tags) apenas sem filtros ativos; acima de `max_nodes` mantém os
+  maiores `degree` (desempate por `id`) e marca `truncated=true`; saída ordenada
+  por `id` e por `(source, target)`.
+- **Trade-offs**: alvos que só diferem por caixa colidem no mesmo nó não
+  resolvido (id minúsculo); não resolvidos somem sob filtro de tag/pasta porque
+  não têm esses atributos; um nó mantido no truncamento pode ter `degree` maior
+  que o número de arestas devolvidas; recíprocas inflam `degree` como no
+  Obsidian.
+- **Reavaliar**: se a UI quiser não resolvidos sob filtro, agrupar recíprocas ou
+  `degree` pós-truncamento.
+
+## D29 — Grafo local: BFS não direcionado e subgrafo induzido
+
+- **Contexto**: `/graph/local?path=&depth=` deve mostrar vizinhança da nota.
+- **Alternativas**: BFS direcionado; só links de saída; incluir não resolvidos
+  como folhas.
+- **Escolha**: validar o caminho por `core.vault.resolve_note_path` (400 se
+  inseguro, 404 se ausente no índice), fazer BFS não direcionado até `depth`
+  (1–3, padrão 1), devolver o subgrafo induzido pelas notas visitadas com a
+  direção original das arestas e `degree` medido dentro desse subgrafo; não
+  inclui não resolvidos e não aplica `max_nodes` (`truncated=false`).
+- **Trade-offs**: `depth=3` em vault densa pode trazer muitos nós (sem teto além
+  do depth); vizinhos não resolvidos não aparecem, então uma nota que só aponta
+  para alvos inexistentes aparece isolada; `degree` local difere do global.
+- **Reavaliar**: se a UI quiser não resolvidos no local ou um teto de nós.
+
+## D30 — Symlink para fora ignorado e `synchronous = NORMAL`
+
+- **Contexto**: um symlink dentro da vault apontando para fora entrava em
+  `files`; `index_note` lançava `ValueError`, o erro era logado e a entrada
+  antiga ficava no índice. O SQLite rodava com `synchronous` padrão (FULL).
+- **Alternativas**: só capturar a exceção; validar a resolução antes de listar;
+  manter FULL.
+- **Escolha**: `_is_inside` resolve cada arquivo e exige que o alvo real esteja
+  dentro da raiz da vault; symlink para fora é pulado (e, se estava no índice,
+  removido pela diferença `known - files`). Toda conexão usa
+  `PRAGMA synchronous = NORMAL`.
+- **Trade-offs**: um `resolve()` por arquivo na varredura; em queda de energia
+  com WAL, as últimas transações podem se perder — aceitável para um índice
+  reconstruível a partir da vault.
+- **Reavaliar**: se o índice passar a guardar dados não reconstruíveis.
+
+## D31 — Performance do grafo e índices
+
+- **Contexto**: requisito de montar o grafo de uma vault gerada de 2000 notas
+  com links aleatórios, sem N+1.
+- **Alternativas**: criar índices extras para stems/sufixos; resolver com window
+  functions em SQL; lote em Python.
+- **Escolha**: 4 consultas em lote (títulos, tags, stems, links) e resolução em
+  Python; nenhum índice novo foi necessário porque as PKs de `notes(path)`,
+  `links(source_path, target)` e `tags(note_path, tag)` mais `idx_tags_tag`
+  cobrem os acessos. O antigo `idx_links_target_nocase` ficou sem uso na Fase
+  1.5, mas foi mantido por ser barato e útil para diagnóstico.
+- **Medição** (`tests/test_graph_perf.py`, `random.seed(42)`, 2000 notas em 40
+  pastas, 10 tags, 0–5 links aleatórios por nota, 5090 arestas):
+  `build_graph` **~32 ms**; `build_local_graph` com `depth=2` **~22 ms** (32 nós).
+  A suíte completa roda em ~5 s.
+- **Trade-offs**: memória O(notas + links) por requisição; sem cache entre
+  requisições; acima de 2000 nós o grafo é truncado por padrão.
+- **Reavaliar**: se a vault passar de dezenas de milhares de notas; aí
+  materializar resolução/adjacência ou usar window functions.
+
 ## Dúvidas abertas
 
-- **Stems duplicados**: `a/Nota.md` e `b/Nota.md` compartilham backlinks. Não há
-  resolução por caminho ainda.
+- **Embeds fora do grafo**: `![[Nota]]` é ignorado; transclusão não gera backlink
+  nem aresta até anexos/embeds entrarem no escopo.
+- **Path sem fallback para stem**: `[[sub/Outra]]` não resolve `Outra.md` na
+  raiz. É intencional (path é path), mas pode surpreender quem renomeia pastas.
+- **Resolução em consulta O(notas + links)**: ~32 ms para 2000 notas, sem cache;
+  cresce linearmente e carrega a vault inteira em memória por requisição de
+  grafo/backlink.
+- **Grafo local sem não resolvidos e sem teto**: links quebrados não aparecem e
+  `depth=3` em vault densa pode devolver muitos nós.
+- **Busca**: snippet sem realce (texto puro); `score` é `bm25` negativo;
+  `remove_diacritics 2` aproxima palavras que só diferem por acento; só a última
+  palavra é prefixo e não há OR.
 - **Props sem tipo**: a API devolve texto; o cliente não sabe se `"3"` é número,
   string ou data.
-- **Migração destrutiva**: mudar `SCHEMA_VERSION` apaga o índice inteiro. Isso é
-  aceitável enquanto o banco for só índice, mas impede dados derivados caros.
-- **Watcher sem debounce**: salvar uma nota pode gerar mais de um evento e
-  reindexar duas vezes. É barato hoje, mas pode piorar em vaults grandes.
+- **Migração destrutiva e sem VACUUM**: schema v2 apaga o índice local e
+  reindexa; tombstones da FTS só são recuperados recriando o arquivo (nunca
+  rodar VACUUM).
 - **Índice desatualizado**: `GET /notes/{path}` lê só o SQLite; se o watcher
   falhar, a API pode devolver 404 ou conteúdo velho até um rebuild.
 - **Tags case-sensitive**: `Dev` e `dev` são tags diferentes. Não foi definido
@@ -233,19 +433,17 @@ trade-offs e o que reavaliar. Decisões pequenas e óbvias ficaram de fora.
 - **`httpx2`**: o Starlette atual avisa que `httpx` no `TestClient` está
   obsoleto. A suíte passa, mas o aviso deve ser resolvido quando a versão
   estável do `httpx2` for adotada.
-- **Rebuild concorrente**: dois `POST /index/rebuild` ao mesmo tempo usam
-  conexões diferentes; o WAL ajuda, mas não há lock explícito de rebuild.
 
 ## Pontos que eu revisaria primeiro
 
-1. **Resolução de backlinks por stem**: é a decisão com mais chance de gerar
-   comportamento estranho em vaults com nomes repetidos. O próximo passo natural
-   é resolver `target` para `target_path` e manter o alvo cru para exibir.
-2. **Migração por `user_version` + reindexação no startup**: simples, mas apaga o
-   índice a cada mudança de schema e escala linearmente com a vault.
-3. **Watcher sem debounce e com indexação síncrona no handler**: pode gerar
-   eventos duplicados e bloquear a thread do observer em notas grandes.
-4. **Props como texto cru na API**: resolve a Fase 1, mas empurra interpretação
-   para o cliente e fica difícil de evoluir para propriedades tipadas.
-5. **Dependências sem versão fixa e o aviso do `httpx`/`httpx2`**: o build não é
-   reprodutível e o `TestClient` pode quebrar numa atualização do Starlette.
+1. **Embeds ignorados**: é a decisão mais provável de mudar quando anexos
+   entrarem; hoje `![[Nota]]` some de backlinks e grafo.
+2. **Grafo local só com resolvidos e sem teto**: nota com links quebrados
+   aparece isolada; `depth=3` em vault densa pode explodir em número de nós.
+3. **Resolução em consulta sem cache**: simples e sempre consistente, mas cada
+   `/graph` ou backlink relê notas e links e resolve tudo em memória; escala
+   linear.
+4. **Regra de resolução**: o desempate por menor path (e a ausência de fallback
+   path→stem) pode escolher uma nota inesperada em vaults com nomes repetidos.
+5. **Busca**: `score` negativo cru, snippet sem realce e `remove_diacritics 2`
+   sem distinção de acento; são decisões de contrato que a UI vai sentir.
