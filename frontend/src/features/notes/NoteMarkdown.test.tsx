@@ -52,10 +52,10 @@ describe('NoteMarkdown', () => {
   it('neutraliza link com esquema javascript:', () => {
     render(<NoteMarkdown body="[clicar](javascript:alert(1))" />);
 
-    const link = screen.queryByRole('link', { name: 'clicar' });
-    if (link) {
-      expect(link.getAttribute('href') ?? '').not.toMatch(/^javascript:/i);
-    }
+    // O react-markdown remove o href perigoso (o link pode existir sem href).
+    const href =
+      screen.queryByRole('link', { name: 'clicar' })?.getAttribute('href') ?? '';
+    expect(href).not.toMatch(/^javascript:/i);
   });
 
   it('transforma wikilinks em links navegáveis com alias e seção', () => {

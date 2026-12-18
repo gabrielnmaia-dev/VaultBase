@@ -1,9 +1,25 @@
 import { render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './App';
 
+beforeEach(() => {
+  // O App consulta notas e tags; os testes não devem tocar a rede/backend.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        new Response(JSON.stringify(url.includes('/tags') ? [] : []), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    ),
+  );
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   window.location.hash = '';
   window.localStorage.clear();
 });
