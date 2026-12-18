@@ -19,6 +19,7 @@ direto a arquivos da vault.
 
 O dono do projeto é dev backend e vai **estudar e revisar tudo** o que for
 gerado. Então:
+
 - prefira código simples, explícito e legível a abstrações "espertas";
 - comente o **porquê** das decisões não óbvias (em português);
 - registre decisões de arquitetura em `docs/DECISIONS.md`.
