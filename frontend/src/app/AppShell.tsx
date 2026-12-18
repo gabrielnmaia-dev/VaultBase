@@ -23,6 +23,8 @@ export function AppShell({ route, title, subtitle, children }: AppShellProps) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen(true);
+      } else if (event.key === 'Escape') {
+        setSidebarOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
