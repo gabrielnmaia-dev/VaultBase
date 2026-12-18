@@ -1,8 +1,29 @@
 import * as Tabs from '@radix-ui/react-tabs';
+import { useQuery } from '@tanstack/react-query';
 
-// O painel direito existe em todas as rotas para manter o layout estável; o
-// conteúdo depende da nota aberta e será preenchido nos próximos passos.
-export function RightPanel() {
+import { noteQueryOptions } from '../../api/queryKeys';
+import type { Route } from '../../app/router';
+import { NoteProperties } from '../../features/notes/NoteProperties';
+
+interface RightPanelProps {
+  route: Route;
+}
+
+function EmptyPanelMessage() {
+  return (
+    <p className="text-xs leading-relaxed text-muted">
+      Abra uma nota para ver backlinks, grafo local e propriedades.
+    </p>
+  );
+}
+
+export function RightPanel({ route }: RightPanelProps) {
+  const notePath = route.name === 'note' ? route.path : null;
+  const noteQuery = useQuery({
+    ...noteQueryOptions(notePath ?? ''),
+    enabled: notePath !== null,
+  });
+
   return (
     <aside className="right-panel" aria-label="Painel da nota">
       <Tabs.Root defaultValue="backlinks" className="flex min-h-0 flex-1 flex-col">
@@ -24,19 +45,37 @@ export function RightPanel() {
             </Tabs.Trigger>
           ))}
         </Tabs.List>
-        {[
-          ['backlinks', 'Os backlinks da nota aparecerão aqui.'],
-          ['graph', 'O grafo local da nota aparecerá aqui.'],
-          ['props', 'As propriedades da nota aparecerão aqui.'],
-        ].map(([value, text]) => (
-          <Tabs.Content
-            key={value}
-            value={value}
-            className="flex-1 overflow-y-auto p-3 text-xs text-muted outline-none"
-          >
-            {text}
-          </Tabs.Content>
-        ))}
+
+        <Tabs.Content
+          value="backlinks"
+          className="flex-1 overflow-y-auto p-3 text-xs text-muted outline-none"
+        >
+          {notePath ? 'Os backlinks da nota aparecerão aqui.' : <EmptyPanelMessage />}
+        </Tabs.Content>
+
+        <Tabs.Content
+          value="graph"
+          className="flex-1 overflow-y-auto p-3 text-xs text-muted outline-none"
+        >
+          {notePath ? 'O grafo local da nota aparecerá aqui.' : <EmptyPanelMessage />}
+        </Tabs.Content>
+
+        <Tabs.Content
+          value="props"
+          className="flex-1 overflow-y-auto p-3 text-xs text-muted outline-none"
+        >
+          {notePath ? (
+            noteQuery.isPending ? (
+              <p>Carregando propriedades…</p>
+            ) : noteQuery.isError ? (
+              <p className="text-danger">Não foi possível carregar as propriedades.</p>
+            ) : (
+              <NoteProperties note={noteQuery.data} />
+            )
+          ) : (
+            <EmptyPanelMessage />
+          )}
+        </Tabs.Content>
       </Tabs.Root>
     </aside>
   );

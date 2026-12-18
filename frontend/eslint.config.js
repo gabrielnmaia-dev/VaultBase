@@ -20,6 +20,11 @@ export default tseslint.config(
     rules: {
       // O TypeScript já valida identificadores globais; no-undef gera falsos positivos.
       'no-undef': 'off',
+      // Prefixo _ marca parâmetros exigidos pela assinatura mas não usados.
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
     },
   },
 );

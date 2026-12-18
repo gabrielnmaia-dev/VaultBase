@@ -6,16 +6,17 @@ import { ErrorBoundary } from './app/ErrorBoundary';
 import { navigateToGraph, useRoute } from './app/router';
 import { ThemeProvider } from './app/ThemeProvider';
 import { GraphIcon } from './components/icons';
+import { NoteView } from './features/notes/NoteView';
 
-function HomePlaceholder() {
+function HomeView() {
   return (
     <div className="mx-auto flex h-full max-w-2xl flex-col items-start justify-center px-6 py-16">
       <h2 className="text-2xl font-semibold tracking-tight text-fg">
         Bem-vindo ao VaultBase
       </h2>
       <p className="mt-2 max-w-md text-sm leading-relaxed text-muted">
-        Escolha uma nota na barra lateral para ler. A busca, os backlinks e os grafos
-        serão conectados nos próximos passos.
+        Escolha uma nota na barra lateral para ler. Use a busca com Ctrl/Cmd+K para
+        encontrar qualquer nota da vault rapidamente.
       </p>
       <button
         type="button"
@@ -29,24 +30,11 @@ function HomePlaceholder() {
   );
 }
 
-function RoutePlaceholder({
-  route,
-}: {
-  route: Exclude<ReturnType<typeof useRoute>, { name: 'home' }>;
-}) {
-  if (route.name === 'graph') {
-    return (
-      <div className="p-6">
-        <h2 className="text-lg font-semibold">Grafo global</h2>
-        <p className="mt-2 text-sm text-muted">O grafo interativo entra no passo 9.</p>
-      </div>
-    );
-  }
+function GraphViewPlaceholder() {
   return (
     <div className="p-6">
-      <h2 className="text-lg font-semibold">Nota</h2>
-      <p className="mt-2 break-all font-mono text-xs text-muted">{route.path}</p>
-      <p className="mt-2 text-sm text-muted">A visualização da nota entra no passo 6.</p>
+      <h2 className="text-lg font-semibold">Grafo global</h2>
+      <p className="mt-2 text-sm text-muted">O grafo interativo entra no passo 9.</p>
     </div>
   );
 }
@@ -76,9 +64,11 @@ export function App() {
         <QueryClientProvider client={queryClient}>
           <AppShell route={route} title={title} subtitle={subtitle}>
             {route.name === 'home' ? (
-              <HomePlaceholder />
+              <HomeView />
+            ) : route.name === 'note' ? (
+              <NoteView path={route.path} />
             ) : (
-              <RoutePlaceholder route={route} />
+              <GraphViewPlaceholder />
             )}
           </AppShell>
         </QueryClientProvider>

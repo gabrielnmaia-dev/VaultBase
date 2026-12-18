@@ -37,7 +37,7 @@ export function AppShell({ route, title, subtitle, children }: AppShellProps) {
           {children}
         </main>
       </div>
-      <RightPanel />
+      <RightPanel route={route} />
     </div>
   );
 }
