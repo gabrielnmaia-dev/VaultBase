@@ -1,0 +1,25 @@
+[package]
+name = "vaultbase"
+version = "0.1.0"
+description = "Aplicativo desktop local para notas Markdown"
+authors = ["VaultBase"]
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "vaultbase_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.8.0" }
+
+[dependencies]
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.154"
+tauri = { version = "=2.13.0" }
+tauri-plugin-shell = "=2.6.0"
+tauri-plugin-dialog = "=2.9.0"
+tauri-plugin-http = "=2.10.0"
+tauri-plugin-store = "=2.5.1"
+getrandom = "=0.4.3"
+libc = "=0.2.191"
