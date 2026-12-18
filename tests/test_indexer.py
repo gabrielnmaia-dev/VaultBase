@@ -94,6 +94,39 @@ def test_index_vault_ignores_hidden_directories(tmp_path):
     assert paths == ["nota.md", "sub/ok.md"]
 
 
+def test_index_vault_ignores_symlink_pointing_outside(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    write_note(vault / "ok.md", "# Ok\n")
+    outside = tmp_path / "fora.md"
+    outside.write_text("# Fora\n", encoding="utf-8")
+    (vault / "link.md").symlink_to(outside)
+    conn = make_conn(tmp_path)
+
+    index_vault(conn, vault)
+
+    paths = [row["path"] for row in conn.execute("SELECT path FROM notes ORDER BY path")]
+    assert paths == ["ok.md"]
+
+
+def test_index_vault_removes_note_that_became_outside_symlink(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    note = vault / "link.md"
+    write_note(note, "# Link\n")
+    outside = tmp_path / "fora.md"
+    outside.write_text("# Fora\n", encoding="utf-8")
+    conn = make_conn(tmp_path)
+    index_vault(conn, vault)
+    assert conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 1
+
+    note.unlink()
+    note.symlink_to(outside)
+    index_vault(conn, vault)
+
+    assert conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 0
+
+
 def test_invalid_yaml_does_not_break_indexing(tmp_path, caplog):
     vault = tmp_path / "vault"
     vault.mkdir()

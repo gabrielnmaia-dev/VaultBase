@@ -31,6 +31,16 @@ def _is_hidden(rel_path: str) -> bool:
     return any(part.startswith(".") for part in Path(rel_path).parts)
 
 
+def _is_inside(vault: Path, file: Path) -> bool:
+    """Segue symlinks e garante que o alvo real continua dentro da vault."""
+    try:
+        file.resolve().relative_to(vault)
+    except (OSError, RuntimeError, ValueError):
+        # RuntimeError cobre loop de symlinks; ValueError, alvo fora da vault.
+        return False
+    return True
+
+
 def index_note(conn: sqlite3.Connection, vault: str | Path, path: str | Path) -> None:
     file, rel = _rel_path(vault, path)
     # O mtime precisa ser lido antes do parse: se o arquivo mudar durante a
@@ -85,7 +95,9 @@ def index_vault(conn: sqlite3.Connection, vault: str | Path) -> None:
         if not file.is_file():
             continue
         rel = file.relative_to(vault).as_posix()
-        if not _is_hidden(rel):
+        # Symlink para fora da vault é ignorado (e a entrada antiga, se houver,
+        # cai no bloco de remoção abaixo porque não entra em `files`).
+        if not _is_hidden(rel) and _is_inside(vault, file):
             files[rel] = file
 
     known = {
