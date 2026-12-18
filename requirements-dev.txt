@@ -1,3 +1,5 @@
 -r requirements.txt
 httpx==0.27.2
 ruff==0.8.5
+# Build local do sidecar; versão publicada em 2026-09-12 (regra dos 14 dias).
+pyinstaller==6.22.3
