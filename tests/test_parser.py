@@ -71,6 +71,41 @@ def test_extracts_link_targets_without_alias_or_section(tmp_path):
     assert parse_note(note)["links"] == ["Alvo", "Outro"]
 
 
+def test_extracts_links_with_path_and_md_suffix(tmp_path):
+    note = tmp_path / "nota.md"
+    note.write_text(
+        "[[pasta/Nota]] [[pasta/Nota|alias]] [[Nota.md]] [[pasta/Outra.md#Seção]]\n",
+        encoding="utf-8",
+    )
+
+    assert parse_note(note)["links"] == [
+        "pasta/Nota",
+        "Nota.md",
+        "pasta/Outra.md",
+    ]
+
+
+def test_ignores_embeds(tmp_path):
+    note = tmp_path / "nota.md"
+    note.write_text("![[imagem.png]] ![[Nota]] [[Real]]\n", encoding="utf-8")
+
+    assert parse_note(note)["links"] == ["Real"]
+
+
+def test_ignores_links_inside_inline_code(tmp_path):
+    note = tmp_path / "nota.md"
+    note.write_text("`[[inline]]` e [[real]]\n", encoding="utf-8")
+
+    assert parse_note(note)["links"] == ["real"]
+
+
+def test_ignores_links_inside_code_fences(tmp_path):
+    note = tmp_path / "nota.md"
+    note.write_text("```\n[[fence]]\n```\n[[real]]\n", encoding="utf-8")
+
+    assert parse_note(note)["links"] == ["real"]
+
+
 def test_invalid_yaml_raises_value_error(tmp_path):
     note = tmp_path / "quebrada.md"
     note.write_text("---\ntags: [quebrado\n---\ncorpo\n", encoding="utf-8")

@@ -6,10 +6,13 @@ import yaml
 
 # Captura só o alvo: para em "|" (alias) e "#" (seção), como o Obsidian.
 # Aceita caminhos de pasta (ex.: [[pasta/Nota]]): "/" não está excluído.
-LINK_RE = re.compile(r"\[\[([^\]|#\n]+)")
+# O lookbehind ignora embeds ![[arquivo]], que não são links nesta fase.
+LINK_RE = re.compile(r"(?<!!)\[\[([^\]|#\n]+)")
 
-# Blocos de código cercados (``` ... ```): links neles não são wiki-links reais.
+# Blocos de código cercados (``` ... ```) e crases inline (`...`): links neles
+# não são wiki-links reais.
 CODE_FENCE_RE = re.compile(r"```[\s\S]*?```")
+INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 
 
 class ParseError(ValueError):
@@ -28,9 +31,9 @@ def _normalize_tags(raw: object) -> list[str]:
     return [str(tag).strip() for tag in parts if str(tag).strip()]
 
 
-def _strip_code_blocks(text: str) -> str:
-    """Remove blocos de código cercados para não indexar links neles."""
-    return CODE_FENCE_RE.sub("", text)
+def _strip_code(text: str) -> str:
+    """Remove blocos cercados e crases inline para não indexar links neles."""
+    return INLINE_CODE_RE.sub("", CODE_FENCE_RE.sub("", text))
 
 
 def parse_note(path: str | Path) -> dict:
@@ -42,9 +45,9 @@ def parse_note(path: str | Path) -> dict:
 
     meta = dict(post.metadata)
     body = post.content.strip()
-    # Links são extraídos do corpo sem blocos de código, mas o conteúdo
-    # armazenado no índice mantém o corpo original.
-    body_sem_codigo = _strip_code_blocks(body)
+    # Links são extraídos do corpo sem código, mas o conteúdo armazenado no
+    # índice mantém o corpo original.
+    body_sem_codigo = _strip_code(body)
     links = list(
         dict.fromkeys(
             match.group(1).strip()
