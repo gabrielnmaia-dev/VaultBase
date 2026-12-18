@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 
 import { AppShell } from './app/AppShell';
 import { ErrorBoundary } from './app/ErrorBoundary';
@@ -7,6 +7,21 @@ import { navigateToGraph, useRoute } from './app/router';
 import { ThemeProvider } from './app/ThemeProvider';
 import { GraphIcon } from './components/icons';
 import { NoteView } from './features/notes/NoteView';
+
+// O grafo (força + canvas) só é carregado quando a rota é aberta.
+const GraphPage = lazy(() =>
+  import('./features/graph/GraphPage').then((module) => ({ default: module.GraphPage })),
+);
+
+const LAST_NOTE_KEY = 'vaultbase:last-note';
+
+function readLastNote(): string | null {
+  try {
+    return window.sessionStorage.getItem(LAST_NOTE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 function HomeView() {
   return (
@@ -30,15 +45,6 @@ function HomeView() {
   );
 }
 
-function GraphViewPlaceholder() {
-  return (
-    <div className="p-6">
-      <h2 className="text-lg font-semibold">Grafo global</h2>
-      <p className="mt-2 text-sm text-muted">O grafo interativo entra no passo 9.</p>
-    </div>
-  );
-}
-
 export function App() {
   const [queryClient] = useState(
     () =>
@@ -54,6 +60,16 @@ export function App() {
   );
   const route = useRoute();
 
+  // Guarda a última nota aberta para destacá-la no grafo mesmo após reload.
+  useEffect(() => {
+    if (route.name !== 'note') return;
+    try {
+      window.sessionStorage.setItem(LAST_NOTE_KEY, route.path);
+    } catch {
+      // sessionStorage pode estar indisponível em modo privado; é só um extra.
+    }
+  }, [route]);
+
   const title =
     route.name === 'home' ? 'Início' : route.name === 'graph' ? 'Grafo global' : 'Nota';
   const subtitle = route.name === 'note' ? route.path : undefined;
@@ -68,7 +84,11 @@ export function App() {
             ) : route.name === 'note' ? (
               <NoteView path={route.path} />
             ) : (
-              <GraphViewPlaceholder />
+              <Suspense
+                fallback={<div className="p-6 text-sm text-muted">Carregando grafo…</div>}
+              >
+                <GraphPage highlightPath={route.from ?? readLastNote()} />
+              </Suspense>
             )}
           </AppShell>
         </QueryClientProvider>
