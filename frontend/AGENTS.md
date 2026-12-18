@@ -1,0 +1,213 @@
+# AGENTS.md — VaultBase (frontend)
+
+Instruções para agentes de código (Claude Code, opencode, etc.) neste diretório.
+Leia este arquivo inteiro antes de qualquer alteração. Quando precisar do
+contrato ou das regras do projeto como um todo, consulte também o `AGENTs.md` da
+raiz, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` e o `openapi.json` servido pelo
+backend em `http://127.0.0.1:8000/openapi.json`.
+
+## 1. O que é o projeto
+
+VaultBase é um app de anotações **local-first** cuja fonte da verdade são
+arquivos `.md` em uma vault local. O backend (FastAPI + SQLite) indexa a vault e
+expõe uma API HTTP em `127.0.0.1:8000`.
+
+Este diretório contém o **front web inicial** (somente leitura): lista de notas,
+busca, visualização em Markdown, backlinks, grafo global e grafo local. O front
+conversa com o backend por HTTP via proxy `/api` do Vite; não há CORS nem acesso
+direto a arquivos da vault.
+
+O dono do projeto é dev backend e vai **estudar e revisar tudo** o que for
+gerado. Então:
+- prefira código simples, explícito e legível a abstrações "espertas";
+- comente o **porquê** das decisões não óbvias (em português);
+- registre decisões de arquitetura em `docs/DECISIONS.md`.
+
+## 2. Princípios inegociáveis
+
+1. **Somente leitura de notas.** O front nunca cria, edita, move ou apaga
+   arquivos da vault. A única operação com efeito é `POST /index/rebuild`, que
+   reconstrói o índice SQLite a partir dos arquivos existentes.
+2. **O backend é contrato, não área de edição.** Não altere nada fora de
+   `frontend/` (exceto `.gitignore` se necessário). Se a API não oferecer algo
+   de que o front precisa, registre em `docs/BACKEND_GAPS.md` (o que falta, por
+   que importa, sugestão) e siga com a melhor alternativa no front.
+3. **Conteúdo de nota não é confiável.** Nunca renderize HTML cru vindo do
+   Markdown: proibido `rehype-raw`, `dangerouslySetInnerHTML` ou equivalente. O
+   snippet da busca é texto puro e deve ser exibido como texto.
+4. **Local-first e privado.** Sem telemetria, analytics, CDN de fontes/scripts
+   ou envio de dados para fora. Fontes locais ou fallback do sistema. O backend
+   continua em `127.0.0.1`.
+5. **Contrato real da API.** Os tipos vêm de `src/api/schema.d.ts`, gerado de
+   `openapi.json` (`npm run gen:api`). Não invente campos/endpoints; confirme no
+   schema gerado.
+6. **Simplicidade acima de esperteza.** Estado de servidor fica no TanStack
+   Query; lógica pura (wikilinks, transformação do grafo, paths) fica em módulos
+   testáveis sem React.
+
+## 3. Stack
+
+- Vite + React + TypeScript em modo **strict** + Tailwind CSS.
+- Gerenciador: npm, com `.npmrc` contendo `save-exact=true`; commitar o
+  `package-lock.json`.
+- Dados: TanStack Query. Tipos: `openapi-typescript` (`npm run gen:api`).
+  Cliente HTTP: módulo pequeno em `src/api/` usando `fetch`.
+- Markdown: `react-markdown` + `remark-gfm`. Sem HTML cru.
+- Grafo: `react-force-graph-2d`.
+- Componentes de UI: shadcn/ui (Radix) permitido para paleta de comandos, abas
+  e scroll; qualquer outra dependência precisa ser justificada em
+  `docs/DECISIONS.md`.
+- Testes: Vitest + React Testing Library. Lint/format: ESLint + Prettier.
+- Versões exatas; **evitar pacotes publicados nos últimos 14 dias**.
+
+## 4. Comandos
+
+Na raiz do repositório (backend):
+
+```bash
+docker compose up --build   # API em http://127.0.0.1:8000 (openapi em /openapi.json)
+```
+
+Em `frontend/`:
+
+```bash
+npm install        # instala com versões exatas do lockfile
+npm run dev        # Vite em http://localhost:5173 com proxy /api -> 127.0.0.1:8000
+npm run build      # typecheck + build de produção
+npm run lint       # ESLint
+npm run test       # Vitest
+npm run gen:api    # regenera src/api/schema.d.ts a partir do backend rodando
+```
+
+- O front chama sempre `${VITE_API_BASE}/...` (padrão `/api`). O proxy do Vite
+  remove o prefixo `/api` antes de encaminhar para `http://127.0.0.1:8000`.
+- O backend precisa estar rodando para `npm run gen:api` e para a validação ao
+  vivo. Testes unitários não dependem do backend.
+
+## 5. Estrutura alvo
+
+```text
+frontend/
+├── AGENTS.md
+├── README.md
+├── .npmrc                  # save-exact=true
+├── package.json / package-lock.json
+├── vite.config.ts          # proxy /api e plugins
+├── tsconfig*.json          # strict
+├── eslint.config.js / .prettierrc
+├── index.html
+├── docs/
+│   ├── PLAN.md             # ordem dos passos
+│   ├── DECISIONS.md        # decisões e trade-offs
+│   └── BACKEND_GAPS.md     # lacunas do contrato da API
+└── src/
+    ├── main.tsx
+    ├── App.tsx
+    ├── api/                # cliente fetch, paths, schema.d.ts gerado
+    ├── app/                # providers, rotas, layout, tema, error boundary
+    ├── components/         # UI base reutilizável
+    ├── features/
+    │   ├── notes/          # lista, visualização, markdown, props
+    │   ├── search/         # paleta de comandos
+    │   ├── backlinks/
+    │   ├── graph/          # grafo global e local
+    │   └── index/          # botão/reação de reindexar
+    ├── hooks/
+    ├── lib/                # wikilinks, transformação do grafo, utils
+    └── styles/             # tokens CSS e estilos globais
+```
+
+Regra de dependência: `features/components -> hooks/lib -> api`. Somente
+`src/api/` conhece `fetch`, `VITE_API_BASE` e os endpoints. Componentes
+apresentacionais não fazem requisição nem montam URLs. `schema.d.ts` é gerado —
+não editar à mão.
+
+## 6. Convenções de código
+
+- Identificadores em **inglês**; comentários, docstrings e documentação em
+  **português**.
+- TypeScript estrito; evitar `any`; tipos públicos explícitos.
+- React: componentes funcionais e hooks. Estado de servidor sempre via TanStack
+  Query; não copiar dados do servidor para `useState`/`useEffect` sem motivo.
+- Caminhos de nota são relativos à vault e usam `/`. Na URL da API, codifique
+  **cada segmento** com `encodeURIComponent` e preserve as barras:
+  `/notes/sub/nota.md` -> `/notes/sub/nota.md`, nunca `/notes/sub%2Fnota.md`.
+- Rotas do app por hash: `#/note/<path>` e `#/graph`, para recarregar e usar
+  voltar/avançar do navegador.
+- Erros da API: usar um `ApiError` com status e detalhe. Tratar explicitamente
+  backend fora do ar (mensagem clara + tentar de novo), 404 de nota e 4xx de
+  caminho inválido.
+- Estilo: tokens de cor em variáveis CSS; Tailwind para layout/utilitários.
+  Tema escuro padrão, claro via `prefers-color-scheme` e alternador manual
+  persistido. Foco visível e navegação por teclado em todos os controles.
+- Markdown: apenas `react-markdown` + `remark-gfm`; wikilinks devem respeitar
+  code fences e crases inline.
+- Transformações do grafo (cor, tamanho, destaque de vizinhos) ficam em
+  `src/lib/` como funções puras e testadas.
+
+## 7. Segurança
+
+- **Nunca** habilitar HTML cru no Markdown (`rehype-raw`,
+  `dangerouslySetInnerHTML`, `innerHTML`). O renderer padrão do `react-markdown`
+  deve escapar HTML; links externos recebem `rel="noopener noreferrer"` e não
+  podem usar esquema `javascript:`.
+- Snippets de busca são texto puro — renderizar como texto.
+- Codificar caminhos por segmento antes de chamar a API; não interpolar
+  entrada do usuário em URLs sem codificação.
+- Sem segredos no repositório, sem analytics, sem CDN. O proxy aponta apenas
+  para `http://127.0.0.1:8000`.
+- Testes nunca tocam a vault real (`vault/`) nem `data/`; usar mocks de `fetch`
+  e `tmp_path`/fixtures locais quando necessário.
+
+## 8. Testes
+
+- Vitest + React Testing Library + `@testing-library/user-event`.
+- Cobertura mínima obrigatória:
+  1. parser/renderizador de wikilinks (alias, seção, code fence, crases inline,
+     link não resolvido);
+  2. codificação de caminhos com `/` no cliente da API;
+  3. transformação de dados do grafo (cor por tag, tamanho por `degree`,
+     destaque do nó e vizinhos);
+  4. hook de busca com debounce (~250 ms) e estados de carregando, vazio, erro;
+  5. renderização de nota confirmando que HTML cru dentro do Markdown **não** é
+     interpretado.
+- Todo bug corrigido ganha teste de regressão. Preferir consultas por papel
+  (`getByRole`) e texto, evitando testes frágeis de implementação.
+- `npm run lint`, `npm run test` e `npm run build` verdes a cada passo.
+
+## 9. Como trabalhar
+
+1. Antes de codar, leia `AGENTS.md` da raiz, este arquivo, `docs/ARCHITECTURE.md`,
+   `docs/DECISIONS.md` do backend e o `openapi.json` real.
+2. Siga `docs/PLAN.md`: passos pequenos, um tema por passo, **um commit por
+   passo** com Conventional Commits em português.
+3. A cada passo rode lint, testes e build.
+4. Lacunas do backend vão para `docs/BACKEND_GAPS.md`; nunca altere o backend.
+   Se precisar duplicar uma regra do backend no front (ex.: resolução de links),
+   documente a dívida técnica em `docs/DECISIONS.md`.
+5. Decisões novas (dependências, fallback de wikilinks, tema, roteamento,
+   truncamento do grafo etc.) entram em `docs/DECISIONS.md` com contexto,
+   alternativas, escolha, trade-offs e o que reavaliar.
+6. Valide ao vivo com o backend rodando e a vault de exemplo; anote o que foi
+   observado. Se algo estiver ambíguo, escolha a opção mais simples, registre a
+   dúvida e siga (salvo quando o usuário pedir aprovação antes).
+
+## 10. Definição de pronto
+
+- [ ] Funcionalidades 1 a 9 do escopo entregues (layout 3 áreas, busca com
+      Ctrl/Cmd+K, nota, wikilinks, backlinks, grafo global, grafo local,
+      roteamento por hash e tratamento de erros).
+- [ ] `npm run lint`, `npm run test` e `npm run build` passam.
+- [ ] README do frontend documenta instalação, comandos e como rodar com o
+      backend.
+- [ ] `docs/DECISIONS.md`, `docs/BACKEND_GAPS.md` e `docs/PLAN.md` atualizados.
+- [ ] Nenhum HTML cru interpretado; teste cobrindo o caso.
+- [ ] Layout responsivo até ~900 px, tema claro/escuro e navegação por teclado.
+- [ ] Nenhuma alteração fora de `frontend/` (exceto `.gitignore` se necessário).
+- [ ] Validação ao vivo contra o backend registrada e sem erros no console.
+
+## 11. Próximas fases (fora de escopo agora)
+
+Edição/criação de notas, propriedades tipadas, autenticação, casca Tauri,
+mobile, i18n, analytics e agentes/MCP. O design deve evitar impedir essas fases,
+mas não implementá-las.
