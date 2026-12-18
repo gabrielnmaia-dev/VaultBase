@@ -1,6 +1,7 @@
 import sqlite3
 from pathlib import Path
 
+from app.core.graph import resolve_links
 from app.core.vault import resolve_note_path
 
 
@@ -73,17 +74,18 @@ def get_note(conn: sqlite3.Connection, vault: Path, rel_path: str) -> dict:
 
 def get_backlinks(conn: sqlite3.Connection, vault: Path, rel_path: str) -> list[sqlite3.Row]:
     rel = _to_rel(vault, rel_path)
-    row = conn.execute("SELECT stem FROM notes WHERE path = ?", (rel,)).fetchone()
-    if row is None:
+    if conn.execute("SELECT 1 FROM notes WHERE path = ?", (rel,)).fetchone() is None:
         raise NoteNotFound(rel)
 
-    return conn.execute(
-        """
-        SELECT DISTINCT n.path, n.title
-        FROM links AS l
-        JOIN notes AS n ON n.path = l.source_path
-        WHERE l.target = ? COLLATE NOCASE
-        ORDER BY n.path
-        """,
-        (row["stem"],),
-    ).fetchall()
+    # Backlinks usam a mesma resolução de links do grafo (stem, caminho, .md e
+    # sem diferenciar maiúsculas). Auto-links não contam como backlink.
+    sources = {
+        link.source
+        for link in resolve_links(conn)
+        if link.target_path == rel and link.source != rel
+    }
+    return [
+        row
+        for row in conn.execute("SELECT path, title FROM notes ORDER BY path")
+        if row["path"] in sources
+    ]
