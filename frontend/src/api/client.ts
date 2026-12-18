@@ -1,0 +1,169 @@
+import { encodeNotePath } from './paths';
+import type {
+  Backlink,
+  GraphResponse,
+  Health,
+  NoteDetail,
+  NoteSummary,
+  RebuildResponse,
+  SearchHit,
+} from './types';
+
+export type QueryValue = string | number | boolean | undefined | null;
+
+/** Monta a query string ignorando valores ausentes ou vazios. */
+export function buildQuery(params: Record<string, QueryValue>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    query.set(key, String(value));
+  }
+  const text = query.toString();
+  return text ? `?${text}` : '';
+}
+
+/**
+ * Base da API: /api por padrão (passa pelo proxy do Vite). VITE_API_BASE permite
+ * apontar para outro prefixo sem mudar o código.
+ */
+export function getApiBase(): string {
+  const raw = import.meta.env.VITE_API_BASE;
+  const base = typeof raw === 'string' && raw.length > 0 ? raw : '/api';
+  return base.replace(/\/+$/, '');
+}
+
+export class ApiError extends Error {
+  readonly status: number | null;
+  readonly detail: string;
+
+  constructor(status: number | null, detail: string) {
+    super(status === null ? detail : `HTTP ${status}: ${detail}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export function isNetworkError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === null;
+}
+
+async function parseErrorDetail(response: Response): Promise<string> {
+  const text = await response.text();
+  if (!text) return `HTTP ${response.status}`;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && 'detail' in parsed) {
+      const detail = (parsed as { detail: unknown }).detail;
+      if (typeof detail === 'string') return detail;
+      if (Array.isArray(detail)) {
+        return detail
+          .map((item) =>
+            item && typeof item === 'object' && 'msg' in item
+              ? String((item as { msg: unknown }).msg)
+              : JSON.stringify(item),
+          )
+          .join('; ');
+      }
+      return JSON.stringify(detail);
+    }
+    return text;
+  } catch {
+    return text;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const url = `${getApiBase()}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    // TypeError do fetch normalmente significa backend fora do ar/rede local.
+    throw new ApiError(
+      null,
+      'Não foi possível conectar ao backend. Verifique se a API está rodando em 127.0.0.1:8000.',
+    );
+  }
+
+  if (!response.ok) {
+    const detail = await parseErrorDetail(response);
+    throw new ApiError(response.status, detail);
+  }
+
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+export function getHealth(): Promise<Health> {
+  return request<Health>('/health');
+}
+
+export function listNotes(params: { tag?: string } = {}): Promise<NoteSummary[]> {
+  return request<NoteSummary[]>(`/notes${buildQuery({ tag: params.tag })}`);
+}
+
+export function getNote(path: string): Promise<NoteDetail> {
+  // A codificação por segmento é feita aqui para centralizar a regra.
+  return request<NoteDetail>(`/notes/${encodeNotePath(path)}`);
+}
+
+export function getBacklinks(path: string): Promise<Backlink[]> {
+  return request<Backlink[]>(`/notes/${encodeNotePath(path)}/backlinks`);
+}
+
+export function listTags(): Promise<string[]> {
+  return request<string[]>('/tags');
+}
+
+export function searchNotes(params: {
+  q: string;
+  tag?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<SearchHit[]> {
+  const query = buildQuery({
+    q: params.q,
+    tag: params.tag,
+    limit: params.limit,
+    offset: params.offset,
+  });
+  return request<SearchHit[]>(`/search${query}`);
+}
+
+export interface GraphParams {
+  tag?: string;
+  folder?: string;
+  includeUnresolved?: boolean;
+  includeOrphans?: boolean;
+  maxNodes?: number;
+}
+
+export function getGraph(params: GraphParams = {}): Promise<GraphResponse> {
+  const query = buildQuery({
+    tag: params.tag,
+    folder: params.folder,
+    include_unresolved: params.includeUnresolved,
+    include_orphans: params.includeOrphans,
+    max_nodes: params.maxNodes,
+  });
+  return request<GraphResponse>(`/graph${query}`);
+}
+
+export function getLocalGraph(params: {
+  path: string;
+  depth?: number;
+}): Promise<GraphResponse> {
+  const query = buildQuery({ path: params.path, depth: params.depth });
+  return request<GraphResponse>(`/graph/local${query}`);
+}
+
+export function rebuildIndex(): Promise<RebuildResponse> {
+  return request<RebuildResponse>('/index/rebuild', { method: 'POST' });
+}
