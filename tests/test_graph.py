@@ -348,6 +348,26 @@ def test_local_graph_degree_is_measured_in_subgraph(tmp_path):
     assert degrees == {"a.md": 1, "b.md": 1}
 
 
+def test_graph_queries_are_batched_without_n_plus_one(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    total = 10
+    for i in range(total):
+        target = f"n{(i + 1) % total}"
+        write_note(vault / f"n{i}.md", f"[[{target}]]\n")
+    conn = make_conn(tmp_path)
+    index_vault(conn, vault)
+
+    statements: list[str] = []
+    conn.set_trace_callback(statements.append)
+    graph.build_graph(conn)
+    assert len(statements) <= 4  # notes, tags e links (2), sem N+1
+    statements.clear()
+    graph.build_local_graph(conn, "n0.md", 2)
+    conn.set_trace_callback(None)
+    assert len(statements) <= 4
+
+
 @pytest.fixture
 def graph_client(tmp_path):
     vault = tmp_path / "vault"
