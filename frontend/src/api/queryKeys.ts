@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 
-import { getNote, getGraph, listNotes, listTags } from './client';
+import { getGraph, getLocalGraph, getNote, listNotes, listTags } from './client';
 import type { GraphParams } from './client';
 
 /**
@@ -40,4 +40,10 @@ export const graphQueryOptions = (params: GraphParams) =>
   queryOptions({
     queryKey: queryKeys.graph(params),
     queryFn: () => getGraph(params),
+  });
+
+export const localGraphQueryOptions = (path: string, depth: number) =>
+  queryOptions({
+    queryKey: queryKeys.localGraph(path, depth),
+    queryFn: () => getLocalGraph({ path, depth }),
   });

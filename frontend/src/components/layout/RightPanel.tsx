@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { noteQueryOptions } from '../../api/queryKeys';
 import type { Route } from '../../app/router';
 import { BacklinksPanel } from '../../features/backlinks/BacklinksPanel';
+import { LocalGraphPanel } from '../../features/graph/LocalGraphPanel';
 import { NoteProperties } from '../../features/notes/NoteProperties';
 
 interface RightPanelProps {
@@ -58,7 +59,7 @@ export function RightPanel({ route }: RightPanelProps) {
           value="graph"
           className="flex-1 overflow-y-auto p-3 text-xs text-muted outline-none"
         >
-          {notePath ? 'O grafo local da nota aparecerá aqui.' : <EmptyPanelMessage />}
+          {notePath ? <LocalGraphPanel path={notePath} /> : <EmptyPanelMessage />}
         </Tabs.Content>
 
         <Tabs.Content
