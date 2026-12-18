@@ -4,6 +4,10 @@ Itens que o front precisa e que o backend atual não oferece, com impacto e
 sugestão. O front nunca altera o backend; segue com a melhor alternativa e
 registra a dívida em `DECISIONS.md`.
 
+> O item 7 é um bug de concorrência observado ao vivo (não só uma lacuna de
+> contrato). Ele está registrado aqui porque a correção é no backend, fora do
+> escopo de alteração do front.
+
 ## 1. Caminhos resolvidos dos wikilinks do corpo
 
 - **O que falta:** `GET /notes/{path}` devolve `links: string[]` com os alvos
@@ -69,3 +73,30 @@ registra a dívida em `DECISIONS.md`.
   sem aviso de truncamento.
 - **Sugestão:** avaliar incluir arestas para nós `unresolved:*` (como em
   `/graph` com `include_unresolved=true`) e um teto opcional de nós.
+
+## 7. Conexão SQLite compartilhada entre threads (500 em requisições paralelas)
+
+- **O que falta:** o backend não é seguro para requisições concorrentes. Cada
+  dependência `get_db` abre uma conexão SQLite comum (`sqlite3.connect`, com
+  `check_same_thread=True` por padrão), que é usada/fechada em threads
+  diferentes do pool do anyio. Ao carregar a nota, o navegador dispara
+  `/notes`, `/tags`, `/notes/{path}` e `/notes/{path}/backlinks` em paralelo e
+  alguma dessas requisições falha de forma intermitente.
+- **Erro observado nos logs do container:**
+  `sqlite3.ProgrammingError: SQLite objects created in a thread can only be
+used in that same thread.` em `app/deps.py:17` (`conn.close()`) e em
+  `app/services/notes.py:38` (`conn.execute`), respondendo
+  `500 Internal Server Error`.
+- **Por que importa:** a tela inicial e a visualização da nota fazem consultas
+  paralelas por natureza; o erro aparece de forma não determinística e quebra a
+  experiência mesmo com o backend saudável em `/health`.
+- **Sugestão:** corrigir no backend a fronteira de threads da conexão — por
+  exemplo, criar e fechar a conexão dentro da mesma função síncrona/thread (ou
+  usar `check_same_thread=False` com lock/serialização explícita, ou migrar
+  para `aiosqlite`/uma conexão por thread) e adicionar um teste que dispare
+  requisições concorrentes contra a API.
+- **Mitigação temporária no front:** `src/api/client.ts` serializa as
+  requisições em uma fila por aba (no máximo uma requisição em voo) e
+  transforma 5xx genérico em mensagem clara com retry. A fila evita o caso
+  comum de uma aba, mas não protege múltiplas abas nem outros clientes; por
+  isso a correção no backend continua necessária. Ver `docs/DECISIONS.md`.

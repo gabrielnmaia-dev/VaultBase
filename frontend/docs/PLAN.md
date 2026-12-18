@@ -1,5 +1,10 @@
 # Plano — frontend inicial do VaultBase
 
+Status: **concluído** (passos 1–11; commits um por passo). A entrega cobre as
+funcionalidades 1–9 do escopo, com validação ao vivo registrada ao final deste
+arquivo. Lacunas do backend em `docs/BACKEND_GAPS.md`; decisões e dívidas
+técnicas em `docs/DECISIONS.md`.
+
 Escopo: front somente leitura em `frontend/`, integrado à API existente. Nada
 fora de `frontend/` será alterado (exceto `.gitignore` se necessário). O backend
 não muda; lacunas do contrato serão registradas em `docs/BACKEND_GAPS.md`.
@@ -163,10 +168,51 @@ via Docker Compose):
    indexadas/removidas.
 6. `/graph/local` não inclui alvos não resolvidos (por design atual) e não
    aceita filtros/teto de nós.
+7. Bug de concorrência observado ao vivo: conexão SQLite criada/usada/fechada
+   em threads diferentes do pool do anyio; requisições paralelas do navegador
+   (`/notes`, `/tags`, `/notes/{path}`, `/backlinks`) retornam 500
+   intermitente com `sqlite3.ProgrammingError`. Mitigado no front com fila de
+   requisições por aba; correção definitiva é no backend (ver
+   `BACKEND_GAPS.md`, item 7).
 
-## Validação ao vivo planejada
+## Validação ao vivo realizada
 
-- Subir ao vivo o backend já rodando (`docker compose up -d --build`) e o Vite
-  (`npm run dev`), abrir com a vault de exemplo (`vault/ideia.md`), testar busca,
-  nota, wikilinks (resolvido/não resolvido), backlinks, grafo global, grafo
-  local, reindexar e estados de erro. Não há vault maior no repositório.
+Ambiente: backend do Docker Compose em `127.0.0.1:8000` (container
+`vaultbase-api-1`, `/health` 200) e Vite (`npm run dev`) em
+`http://127.0.0.1:5173`, vault de exemplo com apenas `vault/ideia.md`.
+
+- **API pelo proxy do Vite (sequencial):** `/api/health` ok; `/api/notes`
+  devolve `ideia.md`; `/api/tags` devolve `["ia","projeto"]`;
+  `/api/notes/ideia.md` devolve título "Ideia do app", corpo, tags e props
+  `{"status":"rascunho"}`, com `links` crus; `/api/notes/ideia.md/backlinks`
+  vazio; `/api/search?q=obsidian` encontra a nota; `/api/graph?max_nodes=2000`
+  e `/api/graph/local?path=ideia.md&depth=2` devolvem um nó isolado
+  (`degree: 0`, sem arestas, `truncated: false`); `POST /api/index/rebuild`
+  devolve `{"status":"ok"}`.
+- **Erros:** nota inexistente -> 404 `nota não encontrada`; `depth=9` no grafo
+  local -> 422; caminho `../fora.md` (com `--path-as-is`) -> 400; backend
+  desligado -> 502 do proxy, tratado no cliente como backend indisponível com
+  mensagem clara e botão de tentar novamente.
+- **Screenshots headless (Firefox 1440×900 e 820×1100):** tela de nota em
+  tema claro (preferência do sistema) com sidebar (filtro, lista, Reindexar),
+  título, chip de tags, wikilinks não resolvidos estilizados (tracejado, sem
+  navegação) e abas do painel direito; rota `#/graph` renderiza o canvas com o
+  nó colorido e o rótulo "Ideia do app" (após corrigir o modo do canvas); no
+  tamanho mobile aparece o botão do drawer no topo e o conteúdo ocupa a
+  largura toda, com o painel direito como seção abaixo da nota. Console do
+  navegador sem erros (exceto avisos internos de timeStamp do React devtools).
+- **Interações:** busca com debounce/teclado, filtros do grafo, troca de
+  abas/profundidade, clique em nó e estados de erro são cobertos pelos testes
+  unitários/componentes (52 testes, `vitest run`), pois a vault de exemplo não
+  tem notas suficientes para um grafo com arestas nem para links resolvidos
+  ao vivo.
+- **Bug de concorrência do backend:** durante o carregamento da nota em
+  paralelo, o backend retornou 500 intermitente com
+  `sqlite3.ProgrammingError` (conexão SQLite entre threads). Registrado como
+  item 7 de `BACKEND_GAPS.md`; o cliente agora serializa requisições por aba
+  (fila) e mapeia 5xx genérico para mensagem amigável. Após a mudança, o
+  carregamento da nota/grafo validado não gerou novos 500 nos logs do backend.
+- **Limitação da vault:** só existe `vault/ideia.md`, cujos wikilinks apontam
+  para alvos inexistentes; portanto o grafo ao vivo tem um único nó, o grafo
+  local mostra "nota sem links" e backlinks ficam vazios. Casos com múltiplas
+  notas são validados por testes com mocks.

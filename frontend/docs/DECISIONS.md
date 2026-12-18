@@ -1,0 +1,321 @@
+# Decisões do frontend
+
+Registro das decisões de arquitetura e trade-offs do front inicial do VaultBase.
+Cada seção traz contexto, alternativas, escolha, trade-offs e o que reavaliar.
+Lacunas do backend estão em `docs/BACKEND_GAPS.md`.
+
+## 1. Versões exatas e regra dos 14 dias
+
+- **Contexto:** o projeto pede versões fixas, npm com `.npmrc`
+  (`save-exact=true`) e `package-lock.json` commitado, evitando pacotes
+  publicados nos últimos 14 dias (data de corte usada: 2026-12-03).
+- **Alternativas:** usar ranges (`^`) e deixar o lockfile resolver; ou fixar
+  versões exatas e conferir a data de publicação de cada pacote.
+- **Escolha:** versões exatas no `package.json` e no lockfile. Principais:
+  Vite 8.4.1, React 19.3.1, TypeScript 5.9.3, Tailwind CSS 4.3.5, TanStack
+  Query 5.108.4, `react-markdown` 10.1.0, `remark-gfm` 4.0.1,
+  `react-force-graph-2d` 1.29.3, `openapi-typescript` 7.13.0, Vitest 5.1.2,
+  jsdom 31.0.1, RTL 16.3.3, ESLint 10.16.0 e Prettier 3.10.1.
+- **Trade-off:** atualizações exigem mudança explícita e nova checagem de data;
+  em troca o build é reproduzível e não entra pacote recém-publicado.
+- **Reavaliar:** a cada atualização de dependência, conferindo publicação e
+  notas de versão; manter a regra dos 14 dias também nas próximas fases.
+
+## 2. Dependências de UI e utilitários
+
+- **Contexto:** shadcn/Radix é permitido para paleta de comandos, abas e
+  scroll; qualquer outra dependência precisa de justificativa.
+- **Alternativas:** adicionar biblioteca de ícones, de rotas, de datas ou de
+  componentes; ou usar o mínimo possível e escrever os ícones/rotas à mão.
+- **Escolha:** `@radix-ui/react-dialog` 1.3.1 (paleta de comandos com foco
+  modal e Escape) e `@radix-ui/react-tabs` 1.2.1 (abas do painel direito).
+  `@radix-ui/react-scroll-area` 1.4.0 chegou a ser avaliado e foi removido por
+  não ser usado (scroll nativo com CSS fino atende). `@fontsource-variable/inter`
+  5.3.0 é a única dependência de fonte, para cumprir a regra de fonte local sem
+  CDN. Ícones são SVGs próprios em `src/components/icons.tsx`; roteamento é
+  implementação própria em `src/app/router.ts`.
+- **Trade-off:** menos peso e nenhuma superfície extra de API; ícones e router
+  precisam ser mantidos manualmente (pequenos, com testes).
+- **Reavaliar:** se a paleta/abas ganharem muitos componentes ou se o router
+  precisar de navegação aninhada/transições; aí sim considerar uma biblioteca
+  dedicada, justificando no PR.
+
+## 3. Proxy `/api`, sem CORS e `VITE_API_BASE`
+
+- **Contexto:** o backend roda em `http://127.0.0.1:8000`; o front só deve
+  falar com `/api/...`, sem CORS e sem acesso a arquivos da vault.
+- **Alternativas:** chamar `http://127.0.0.1:8000` direto (exigiria CORS no
+  backend, proibido); configurar proxy no Vite; usar um servidor reverso em
+  produção.
+- **Escolha:** o Vite encaminha `/api` para `http://127.0.0.1:8000` removendo o
+  prefixo. `getApiBase()` lê `VITE_API_BASE` (padrão `/api`, removendo barra
+  final). Todas as chamadas passam por `src/api/client.ts`.
+- **Trade-off:** em `npm run dev` o proxy funciona sem backend mudado; em
+  produção (`dist/`) é necessário servir o estático e prover um proxy reverso
+  para `/api` (documentado no README). Não há ganho de desempenho relevante em
+  dev por ser local.
+- **Reavaliar:** quando a casca Tauri ou um servidor de produção definirem a
+  origem da API; a variável `VITE_API_BASE` já cobre outro prefixo/URL mesma
+  origem.
+
+## 4. Cliente HTTP, erros e indisponibilidade
+
+- **Contexto:** os estados de erro precisam ser claros e testáveis: backend
+  fora do ar, nota inexistente (404), caminho/parâmetro inválido (400/422) e
+  erro interno (5xx). O cliente não pode depender de CORS nem de biblioteca
+  HTTP pesada.
+- **Alternativas:** usar `axios`/cliente gerado; ou um `fetch` fino com
+  `ApiError`.
+- **Escolha:** `fetch` em `src/api/client.ts` com `ApiError(status | null,
+detail)`. Falha de rede e respostas 502/503/504 do proxy viram
+  `ApiError(null, BACKEND_OFFLINE_MESSAGE)`; 404 vira "Nota não encontrada.";
+  400/422 viram "Caminho ou parâmetro inválido: ..."; 500+ viram mensagem
+  clara em português (escondendo o genérico "Internal Server Error"). Os
+  componentes usam `getApiErrorMessage` para exibir e oferecer "Tentar
+  novamente".
+- **Trade-off:** sem cancelamento automático/interceptors prontos; a fila de
+  requisições (item 5) é uma solução simples, mas global por aba.
+- **Reavaliar:** se surgirem autenticação, upload ou muitos endpoints; ainda
+  assim manter o cliente centralizando `fetch`/`VITE_API_BASE`.
+
+## 5. Serialização de requisições e mitigação do bug de SQLite
+
+- **Contexto:** o backend atual compartilha conexões SQLite entre threads do
+  pool e responde 500 intermitente quando o navegador faz consultas paralelas
+  (detalhes no item 7 de `docs/BACKEND_GAPS.md`). O backend está fora do
+  escopo de alteração.
+- **Alternativas:** deixar o navegador paralelizar e só mostrar erro + retry;
+  serializar requisições no cliente; limitar consultas da tela (prejudicaria
+  UX e cache).
+- **Escolha:** fila simples em `src/api/client.ts` (`enqueueRequest`): no máximo
+  uma requisição em voo por aba; a fila continua mesmo se uma falhar. Os testes
+  cobrem que a segunda requisição só sai depois que a primeira termina e que a
+  fila não trava após erro.
+- **Trade‑offs:** a navegação fica um pouco mais lenta quando há várias
+  consultas independentes, e a fila é por aba — múltiplas abas/outros clientes
+  ainda podem reproduzir o 500. É uma mitigação, não a correção.
+- **Reavaliar:** remover a fila assim que o backend corrigir a fronteira de
+  threads e validar com o teste de concorrência; até lá manter a documentação
+  do gap.
+
+## 6. Tipagem pela OpenAPI
+
+- **Contexto:** o contrato real é o `openapi.json` do backend; não se deve
+  inventar campos/endpoints.
+- **Alternativas:** escrever tipos à mão; gerar com `openapi-typescript`.
+- **Escolha:** `npm run gen:api` gera `src/api/schema.d.ts` (ignorado por
+  ESLint/Prettier; não editar à mão). `src/api/types.ts` reexporta os tipos
+  necessários e o cliente converte os parâmetros camelCase da UI para os nomes
+  snake_case da API (`max_nodes`, `include_unresolved`, `include_orphans`).
+- **Trade-off:** `schema.d.ts` precisa ser regenerado quando o backend mudar;
+  os testes rodam sem backend (mocks de fetch) e o build usa o arquivo
+  commitado.
+- **Reavaliar:** se o contrato ficar instável, gerar no CI a partir do
+  `openapi.json` versionado/servido; hoje o arquivo gerado é commitado.
+
+## 7. Codificação e roteamento de caminhos
+
+- **Contexto:** caminhos de nota são relativos à vault, usam `/` e podem ter
+  acentos/espaços. O backend espera segmentos percent-encoded preservando as
+  barras (`/notes/sub/nota.md`, nunca `%2F`).
+- **Alternativas:** usar `encodeURIComponent` no path inteiro (errado para
+  `/`); usar router de terceiros com path params próprios; usar query string.
+- **Escolha:** `src/api/paths.ts` codifica cada segmento com
+  `encodeURIComponent` e decodifica na volta. O app usa hash router próprio:
+  `#/note/<path codificado>` e `#/graph` (com `?from=` opcional). O hash
+  preserva reload/voltar/avançar sem depender de reescrita no servidor.
+  `decodeNotePathParam` faz o inverso ao interpretar a rota.
+- **Trade-off:** não há rotas aninhadas/transições prontas; a URL tem `#`, mas
+  funciona em qualquer hospedagem estática.
+- **Reavaliar:** se houver links profundos sem hash/SSR ou mais telas; o
+  contrato de codificação por segmento deve ser mantido de qualquer forma.
+
+## 8. Tema escuro padrão, claro do sistema e persistência
+
+- **Contexto:** o padrão é escuro; o claro segue `prefers-color-scheme` até o
+  usuário escolher manualmente, e a escolha deve persistir sem flash visual.
+  `localStorage` pode lançar em modo privado/alguns ambientes.
+- **Alternativas:** só classe CSS no React (gera flash no primeiro paint); só
+  media query (não permite alternador); cookies/IndexedDB (mais complexos).
+- **Escolha:** tokens em variáveis CSS (`:root`/`[data-theme='light']`) e
+  Tailwind `@theme inline`. Um script inline em `index.html` aplica o tema
+  salvo ou do sistema antes do React pintar. `ThemeProvider` lê/escreve
+  `vaultbase:theme` com `try/catch`; sem escolha manual, acompanha mudanças de
+  `prefers-color-scheme`. `useTheme` fica separado do provider para atender ao
+  `react-refresh`. O canvas do grafo escolhe cores conforme o tema.
+- **Trade-off:** o script inline duplica um pouco a lógica de leitura; é
+  pequeno e proposital para evitar flash. A preferência é por origem/navegador.
+- **Reavaliar:** se o tema precisar acompanhar o SO mesmo após escolha manual
+  (hoje a escolha manual fixa), ou se houver múltiplas origens/iframes.
+
+## 9. Markdown seguro e snippets
+
+- **Contexto:** o conteúdo das notas não é confiável. HTML cru não pode ser
+  interpretado; snippets da busca são texto puro.
+- **Alternativas:** `rehype-raw` + sanitização (mais superfície de risco);
+  renderizar Markdown à mão; usar `react-markdown` sem HTML cru.
+- **Escolha:** `react-markdown` + `remark-gfm`, sem `rehype-raw` e sem
+  `dangerouslySetInnerHTML`/`innerHTML`. HTML/script no Markdown é escapado ou
+  descartado. Links externos `http(s)` recebem `target="_blank"` e
+  `rel="noopener noreferrer"`; o `react-markdown` remove `href` com esquema
+  `javascript:`. Snippets são renderizados como texto em `<span>`. Testes
+  cobrem HTML cru, `<script>` e `javascript:`.
+- **Trade-off:** HTML embutido em notas (comum em Obsidian) não renderiza; é
+  uma escolha deliberada de segurança. Âncoras internas/checkboxes GFM são
+  suportados pelo Markdown, não por HTML.
+- **Reavaliar:** se notas reais precisarem de HTML, avaliar sanitizador
+  dedicado com allowlist antes de habilitar `rehype-raw`; nunca habilitar sem
+  revisão de segurança.
+
+## 10. Wikilinks resolvidos no cliente (dívida técnica)
+
+- **Contexto:** `GET /notes/{path}` devolve apenas `links: string[]` crus, sem
+  o path resolvido de cada wikilink do corpo (gap 1). O backend já possui a
+  regra determinística para backlinks/grafo.
+- **Alternativas:** não transformar wikilinks em links; pedir resolução por
+  endpoint inexistente; duplicar a regra no cliente usando `GET /notes`.
+- **Escolha:** parser/plugin `remarkWikilinks` em `src/features/notes/`,
+  apoiado em `src/lib/wikilinks.ts`. Ignora code fences e crases inline,
+  suporta alias (`[[Alvo|alias]]`) e seção (`[[Alvo#seção]]`). A resolução
+  replica a regra do backend: match case-insensitive pelo stem; se o alvo tem
+  `/`, casa por sufixo do path; empates pelo path mais curto e depois ordem
+  alfabética. `NoteView` busca `GET /notes` (cache do TanStack Query) para
+  montar o índice. Não resolvidos viram `<span>` estilizado, sem navegação.
+- **Trade-off / dívida:** se a regra do backend mudar, o cliente diverge; há
+  uma requisição extra de notas por visualização de nota (mitigada pelo cache
+  de queries). Também é possível que o alvo da seção/heading não exista na
+  nota — hoje não há validação de seção.
+- **Reavaliar:** quando o gap 1 for resolvido no backend (caminho resolvido no
+  `NoteDetail` ou endpoint em lote), trocar a resolução local pela resposta da
+  API e remover a duplicação; até então manter testes espelhando a regra.
+
+## 11. Propriedades sem tipo (inferência de listas)
+
+- **Contexto:** `NoteDetail.props` é `Record<string, string>`; o backend não
+  diferencia listas de strings (gap 3).
+- **Alternativas:** exibir tudo como texto; tentar adivinhar tipos (números,
+  booleanos, datas); inferir apenas JSON de lista.
+- **Escolha:** `src/features/notes/props.ts` tenta `JSON.parse` somente quando
+  o valor parece JSON de lista (`[...]`); se o resultado for um array, mostra
+  chips; caso contrário mostra texto puro. Demais tipos ficam como texto e há
+  um `TODO` explícito no código ligado ao gap 3/contrato futuro.
+- **Trade-off:** listas com JSON inválido ou arrays de objetos não ficam
+  bonitos; não há interpretação de datas/números/booleanos.
+- **Reavaliar:** assim que o backend definir props tipadas (gap 3).
+
+## 12. Grafo global: transformações, paleta, hover e filtros
+
+- **Contexto:** o grafo precisa ser legível, estável e barato; transformações
+  devem ser testáveis sem canvas/React.
+- **Alternativas:** calcular cores/tamanhos dentro do componente; usar
+  biblioteca de layout/grafo diferente; deixar a cor por índice do backend.
+- **Escolha:** funções puras em `src/lib/graph-data.ts`: cor estável por chave
+  (primeira tag ou pasta de primeiro nível) com hash para uma paleta fixa de 8
+  cores legível nos dois temas (resolvidos); não resolvidos usam cinza e anel
+  tracejado; raio `min(20, 4 + degree * 1.1)`; `buildForceGraphData` copia nós
+  e arestas para o force-graph mutar sem tocar no cache do Query. Hover
+  destaca nó + vizinhos (`getNeighborIds`) e esmaece o resto; `highlightId`
+  marca a nota aberta (rota `?from=` ou última nota em
+  `sessionStorage`). Filtros: tag, pasta (campo de texto com debounce 250 ms,
+  pois não há endpoint de pastas — gap 4), mostrar órfãos (padrão sim), mostrar
+  não resolvidos; `max_nodes=2000` e aviso visível quando `truncated=true`.
+  `cooldownTicks={120}` e `cooldownTime={5000}` congelam a simulação.
+- **Detalhe de implementação:** `nodeCanvasObjectMode` do force-graph passa por
+  `accessor-fn`, que trata string como nome de propriedade do nó. Por isso o
+  componente usa `nodeCanvasObjectMode={() => 'after'}` (função), desenhando
+  nossa camada por cima do círculo padrão. O modo `replace` da versão atual faz
+  um `restore()` extra e quebra o empilhamento de save/restore; por isso não é
+  usado. O canvas reutiliza `GraphCanvas` para grafo global e local e é
+  carregado sob demanda (`lazy`) para não pesar na rota de nota.
+- **Trade-off:** o filtro de pasta é prefixo livre (sem autocomplete); o grafo
+  usa canvas (sem DOM por nó, acessibilidade limitada a filtros/controles e
+  rótulos visuais); em vaults realmente densas o limite de 2000 nós exige
+  filtrar.
+- **Reavaliar:** quando houver endpoint de pastas/grafo sem teto; se o grafo
+  precisar de seleção por teclado/leitor de tela ou de layout mais estável.
+
+## 13. Grafo local no painel direito
+
+- **Contexto:** mostrar vizinhança da nota aberta (profundidade 1–3) sem
+  duplicar canvas nem lógica de transformação.
+- **Alternativas:** desenhar um grafo separado; reutilizar o mesmo componente
+  com outra fonte de dados; abrir em modal.
+- **Escolha:** aba "Grafo local" no painel direito (Radix Tabs) com
+  `GET /graph/local?path=&depth=`, seletor 1–3, mesmo `buildForceGraphData`
+  (cor por tag) e `GraphCanvas` sob demanda; clique em nó resolvido navega
+  para a nota. Estados de loading/erro/retry e aviso de truncamento; quando
+  `nodes.length <= 1` mostra mensagem de nota sem links.
+- **Trade-off:** o backend não devolve não resolvidos no grafo local (gap 6),
+  então uma nota com só wikilinks não resolvidos aparece isolada/mensagem de
+  "sem links"; não há filtros próprios no grafo local.
+- **Reavaliar:** junto com o gap 6 (incluir não resolvidos/teto) e se o painel
+  precisar de mais profundidade/controles.
+
+## 14. Busca com paleta de comandos e debounce
+
+- **Contexto:** busca global rápida com Ctrl/Cmd+K, sem disparar requisição a
+  cada tecla e com estados claros.
+- **Alternativas:** busca inline na sidebar; biblioteca de command palette
+  pronta; diálogo próprio; Radix Dialog.
+- **Escolha:** Radix Dialog (acessível, foco preso e ESC) com atalho global
+  Ctrl/Cmd+K em `AppShell`; o componente é desmontado ao fechar para resetar
+  estado sem efeitos extras. `useDebouncedValue` atrasa ~250 ms;
+  `useSearchNotes` expõe `idle`, `loading`, `success`, `empty`, `error`
+  (incluindo o período de digitação antes do debounce). Navegação por
+  teclado (↑/↓/Enter), clique abre a nota; snippet como texto puro.
+- **Trade-off:** não há histórico/recentes nem busca fuzzy no cliente; a
+  paleta depende do backend estar online (erro com retry).
+- **Reavaliar:** se o backend ganhar filtros/ordenção adicionais ou se a
+  paleta precisar de comandos além de busca.
+
+## 15. Layout responsivo, acessibilidade e mídia
+
+- **Contexto:** 3 áreas em desktop (sidebar, nota, painel direito), uso em
+  telas <= ~900 px, foco visível e navegação por teclado; tema claro/escuro.
+- **Alternativas:** grid fixo; sidebar sempre visível; biblioteca de
+  componentes pesada.
+- **Escolha:** `AppShell` em grid CSS (`264px minmax(0,1fr) 336px`); abaixo de
+  900 px a sidebar vira drawer fixo com backdrop, `visibility: hidden` quando
+  fechado (fora da ordem de foco/leitores) e fecha com botão/backdrop/Escape; o
+  painel direito vira seção abaixo do conteúdo. Foco visível global via
+  `:focus-visible`; alvos com `aria-label`/`aria-pressed`/roles; tipografia
+  Inter local (`@fontsource-variable/inter`), largura de leitura ~70ch; sem
+  imagens/CDN/telemetria.
+- **Trade-off:** em telas estreitas o painel de abas fica abaixo da nota
+  (requer scroll); o drawer usa estado local no shell em vez de rota, então
+  não é linkável.
+- **Reavaliar:** se `<=900px` precisar de painel direito fixo/abas no rodapé,
+  ou se acessibilidade do canvas exigir uma visão em lista alternativa.
+
+## 16. Cache e estado do servidor
+
+- **Contexto:** dados vêm da API e o botão "Reindexar" muda o índice inteiro.
+- **Alternativas:** `useEffect` + `useState` por tela; Redux/Zustand; TanStack
+  Query.
+- **Escolha:** TanStack Query com `QueryClient` único (`retry: false`,
+  `refetchOnWindowFocus: false` para mostrar erro/retry imediatamente e não
+  refazer consultas ao voltar o foco). Chaves centralizadas em
+  `src/api/queryKeys.ts`; `POST /index/rebuild` via `useMutation` invalida as
+  queries de notas/tags/grafo e exibe status. O detalhe do rebuild não é
+  mostrado (gap 5).
+- **Trade-off:** sem retry automático; o usuário decide quando tentar de novo.
+  Chaves incluem os parâmetros para não misturar filtros.
+- **Reavaliar:** se o backend passar a responder contadores no rebuild ou se
+  for necessário polling/tempo real.
+
+## 17. Validação ao vivo e limitações conhecidas
+
+- **Contexto:** o repositório só tem a vault de exemplo (`vault/ideia.md` com
+  wikilinks apenas para alvos inexistentes).
+- **Escolha:** validar com Docker Compose + Vite + requisições curl e
+  screenshots headless (desktop 1440×900 e mobile 820×1100), registrando as
+  observações em `docs/PLAN.md`. Casos que exigem múltiplas notas (link
+  resolvido navegável, backlinks não vazios, arestas/hover, filtros com
+  efeito) ficam cobertos por testes unitários com mocks; não há vault maior
+  para validar visualmente.
+- **Trade-off:** a validação visual não cobre um grafo denso nem as
+  interações de teclado no navegador (cobertas por RTL); o backend de exemplo
+  tem o bug de concorrência do item 7, mitigado pela fila do cliente.
+- **Reavaliar:** assim que houver vault maior e quando o backend corrigir os
+  gaps 1–7; repetir a validação ao vivo com múltiplas notas e requisições
+  concorrentes.
