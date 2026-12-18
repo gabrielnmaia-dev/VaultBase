@@ -3,6 +3,12 @@
 .venv/
 venv/
 
+# Builds locais do sidecar/Tauri (artefatos por sistema não são versionados)
+.build/
+frontend/src-tauri/target/
+frontend/src-tauri/gen/
+frontend/src-tauri/binaries/vaultbase-backend-*
+
 # Python
 __pycache__/
 *.py[cod]

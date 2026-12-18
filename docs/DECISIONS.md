@@ -406,6 +406,42 @@ trade-offs e o que reavaliar. Decisões pequenas e óbvias ficaram de fora.
 - **Reavaliar**: se a vault passar de dezenas de milhares de notas; aí
   materializar resolução/adjacência ou usar window functions.
 
+## D11 — Sidecar PyInstaller em modo onefile
+
+- **Contexto**: o Tauri precisa iniciar um único backend sem Python nem Docker
+  instalados para o usuário. O `externalBin` espera um executável por target.
+- **Alternativas**: `onefile` (um executável que extrai o runtime em diretório
+  temporário) ou `onedir` (inicialização tende a ser menor, mas exige empacotar
+  e localizar um diretório inteiro de recursos).
+- **Escolha**: PyInstaller 6.22.3 (publicado em 2026-09-12) em `onefile`, com
+  hidden imports explícitos do Uvicorn e do backend nativo do watchdog. O
+  script usa o triple de `rustc -vV`; não há cross-compile.
+- **Validação Linux**: binário isolado respondeu 401 sem/com token errado e 200
+  com token; abertura até `/health` em **~545 ms** na máquina de desenvolvimento
+  (vault de uma nota). O bootloader criou um filho e `SIGTERM` concluiu o
+  lifespan, encerrou pai e filho e não deixou processo no `pgrep`.
+- **Trade-offs**: a extração temporária adiciona tempo de abertura e o bootloader
+  cria dois processos; o desligamento precisa ser validado também no macOS. O
+  tempo medido não é promessa para vaults grandes ou máquinas mais lentas.
+- **Reavaliar**: migrar para `onedir` se a abertura real ficar lenta ou se o
+  encerramento deixar órfãos; medir em hardware modesto e no macOS antes de
+  distribuir.
+
+## D12 — Token local e TrustedHost no backend compartilhado
+
+- **Contexto**: o sidecar é HTTP local e a webview precisa provar que pertence à
+  abertura atual do app. Docker/dev deve continuar simples.
+- **Alternativas**: autenticar só o Tauri, confiar apenas em loopback, ou exigir
+  Bearer em todas as rotas quando `API_TOKEN` existir.
+- **Escolha**: middleware global com `secrets.compare_digest` e 401 vazio para
+  token ausente/errado; sem `API_TOKEN`, auth desligada com aviso em log.
+  `TrustedHostMiddleware` aceita somente `127.0.0.1` e `localhost`. Não há CORS.
+- **Trade-offs**: clientes HTTP existentes precisam usar Host válido; até
+  `/health`, `/docs` e `/openapi.json` pedem token no desktop. O token está no
+  ambiente do processo e na memória da webview, não em store/logs.
+- **Reavaliar**: se surgir outro cliente local, definir como ele recebe o token;
+  se for necessário IPv6, ampliar host/bind com testes específicos.
+
 ## Dúvidas abertas
 
 - **Embeds fora do grafo**: `![[Nota]]` é ignorado; transclusão não gera backlink
