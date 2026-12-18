@@ -3,7 +3,10 @@ from pathlib import Path
 
 # Versão do schema do índice. O SQLite é descartável: quando a versão muda,
 # recriamos as tabelas em vez de fazer ALTER TABLE parcial.
-SCHEMA_VERSION = 1
+# v2: tabela virtual notes_fts + triggers na notes.
+# Nunca rodar VACUUM neste banco: o índice é descartável e reconstruído a partir
+# da vault; VACUUM bloqueia o banco e reescreve o arquivo inteiro.
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS notes (
@@ -36,6 +39,32 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS idx_tags_tag ON tags(tag);
 CREATE INDEX IF NOT EXISTS idx_props_key_value ON props(key, value);
 CREATE INDEX IF NOT EXISTS idx_links_target_nocase ON links(target COLLATE NOCASE);
+
+-- Índice full-text independente (guarda o próprio conteúdo, não é external
+-- content). O vínculo com notes é pelo rowid, nunca pelo path.
+-- unicode61 remove_diacritics 2 -> "reuniao" casa "reunião".
+CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+    path UNINDEXED,
+    title,
+    body,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+-- Triggers mantêm a FTS em sincronia com a notes; o delete é sempre por rowid.
+CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN
+    INSERT INTO notes_fts(rowid, path, title, body)
+    VALUES (new.rowid, new.path, new.title, new.body);
+END;
+
+CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN
+    DELETE FROM notes_fts WHERE rowid = old.rowid;
+END;
+
+CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE ON notes BEGIN
+    DELETE FROM notes_fts WHERE rowid = old.rowid;
+    INSERT INTO notes_fts(rowid, path, title, body)
+    VALUES (new.rowid, new.path, new.title, new.body);
+END;
 """
 
 
@@ -66,6 +95,10 @@ def init_schema(conn: sqlite3.Connection) -> None:
     if version < SCHEMA_VERSION:
         conn.executescript(
             """
+            DROP TRIGGER IF EXISTS notes_au;
+            DROP TRIGGER IF EXISTS notes_ad;
+            DROP TRIGGER IF EXISTS notes_ai;
+            DROP TABLE IF EXISTS notes_fts;
             DROP TABLE IF EXISTS links;
             DROP TABLE IF EXISTS props;
             DROP TABLE IF EXISTS tags;
