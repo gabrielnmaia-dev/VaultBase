@@ -12,6 +12,9 @@ export function getApiErrorMessage(
     return error instanceof Error && error.message ? error.message : fallback;
   }
   if (error.status === null) return error.detail;
+  if (error.status === 401) {
+    return 'O backend local recusou a autenticação. Reinicie o backend para gerar um novo token.';
+  }
   if (error.status === 404) return 'Nota não encontrada.';
   if (error.status === 400 || error.status === 422) {
     return `Caminho ou parâmetro inválido: ${error.detail}`;

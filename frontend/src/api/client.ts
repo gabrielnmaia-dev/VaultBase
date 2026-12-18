@@ -1,4 +1,10 @@
 import { encodeNotePath } from './paths';
+import {
+  getRuntimeBaseUrl,
+  getRuntimeFetch,
+  getRuntimeMode,
+  getRuntimeToken,
+} from './runtime';
 import type {
   Backlink,
   GraphResponse,
@@ -27,6 +33,8 @@ export function buildQuery(params: Record<string, QueryValue>): string {
  * apontar para outro prefixo sem mudar o código.
  */
 export function getApiBase(): string {
+  const desktopBase = getRuntimeBaseUrl();
+  if (desktopBase) return desktopBase;
   const raw = import.meta.env.VITE_API_BASE;
   const base = typeof raw === 'string' && raw.length > 0 ? raw : '/api';
   return base.replace(/\/+$/, '');
@@ -46,6 +54,12 @@ export class ApiError extends Error {
 
 export const BACKEND_OFFLINE_MESSAGE =
   'Não foi possível conectar ao backend. Verifique se a API está rodando em 127.0.0.1:8000.';
+
+export function getBackendOfflineMessage(): string {
+  return getRuntimeMode() === 'browser'
+    ? BACKEND_OFFLINE_MESSAGE
+    : 'O backend local do VaultBase parou de responder. Tente reiniciar.';
+}
 
 export function isNetworkError(error: unknown): boolean {
   return error instanceof ApiError && error.status === null;
@@ -96,22 +110,25 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${getApiBase()}${path}`;
   let response: Response;
   try {
-    response = await fetch(url, {
+    const token = getRuntimeToken();
+    response = await getRuntimeFetch()(url, {
       ...init,
       headers: {
         Accept: 'application/json',
+        // No desktop o token vive apenas neste módulo em memória; nunca na store.
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(init?.headers ?? {}),
       },
     });
   } catch {
     // TypeError do fetch normalmente significa backend fora do ar/rede local.
-    throw new ApiError(null, BACKEND_OFFLINE_MESSAGE);
+    throw new ApiError(null, getBackendOfflineMessage());
   }
 
   // Em desenvolvimento o proxy do Vite responde 502 quando o backend local está
   // fora; tratar como indisponibilidade mantém a mensagem clara e o retry.
   if (response.status === 502 || response.status === 503 || response.status === 504) {
-    throw new ApiError(null, BACKEND_OFFLINE_MESSAGE);
+    throw new ApiError(null, getBackendOfflineMessage());
   }
 
   if (!response.ok) {

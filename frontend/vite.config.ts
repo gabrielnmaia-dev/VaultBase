@@ -4,8 +4,15 @@ import tailwindcss from '@tailwindcss/vite';
 
 // O front chama sempre /api; o proxy remove o prefixo antes de encaminhar para o
 // backend local. Assim não precisamos de CORS no FastAPI.
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react(), tailwindcss()],
+  define: {
+    // Não usamos import.meta.env: o Vite só expõe VITE_* por padrão. Em build
+    // de produção o valor fica vazio para nunca desviar para o Docker.
+    __VAULTBASE_DEV_API__: JSON.stringify(
+      command === 'serve' ? (process.env.VAULTBASE_DEV_API ?? '') : '',
+    ),
+  },
   server: {
     proxy: {
       '/api': {
@@ -20,4 +27,4 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
   },
-});
+}));
