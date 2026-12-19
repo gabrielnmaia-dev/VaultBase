@@ -7,12 +7,22 @@ import {
 } from './runtime';
 import type {
   Backlink,
+  DatabaseCreate,
+  DatabaseDefinition,
+  DatabaseDetail,
+  DatabaseRow,
+  DatabaseRowCreate,
+  DatabaseRowsResponse,
+  DatabaseSummary,
+  FilterNode,
   GraphResponse,
   Health,
   NoteDetail,
+  NotePropertiesPatch,
   NoteSummary,
   RebuildResponse,
   SearchHit,
+  SortRule,
 } from './types';
 
 export type QueryValue = string | number | boolean | undefined | null;
@@ -209,4 +219,85 @@ export function getLocalGraph(params: {
 
 export function rebuildIndex(): Promise<RebuildResponse> {
   return request<RebuildResponse>('/index/rebuild', { method: 'POST' });
+}
+
+export function patchNoteProperties(
+  path: string,
+  patch: NotePropertiesPatch,
+  ifMatch: string,
+): Promise<NoteDetail> {
+  return request<NoteDetail>(`/notes/${encodeNotePath(path)}/properties`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'If-Match': `"${ifMatch.replace(/^"|"$/g, '')}"`,
+    },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function listDatabases(): Promise<DatabaseSummary[]> {
+  return request<DatabaseSummary[]>('/databases');
+}
+
+export function getDatabase(path: string): Promise<DatabaseDetail> {
+  return request<DatabaseDetail>(`/databases/${encodeNotePath(path)}`);
+}
+
+export interface DatabaseRowsParams {
+  path: string;
+  view?: string;
+  limit?: number;
+  offset?: number;
+  filter?: FilterNode | null;
+  sort?: SortRule[] | null;
+}
+
+export function getDatabaseRows(
+  params: DatabaseRowsParams,
+): Promise<DatabaseRowsResponse> {
+  const query = buildQuery({
+    view: params.view,
+    limit: params.limit,
+    offset: params.offset,
+    filter: params.filter ? JSON.stringify(params.filter) : undefined,
+    sort: params.sort && params.sort.length > 0 ? JSON.stringify(params.sort) : undefined,
+  });
+  return request<DatabaseRowsResponse>(
+    `/databases/${encodeNotePath(params.path)}/rows${query}`,
+  );
+}
+
+export function createDatabase(payload: DatabaseCreate): Promise<DatabaseDetail> {
+  return request<DatabaseDetail>('/databases', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateDatabase(
+  path: string,
+  definition: DatabaseDefinition,
+  ifMatch: string,
+): Promise<DatabaseDetail> {
+  return request<DatabaseDetail>(`/databases/${encodeNotePath(path)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'If-Match': `"${ifMatch.replace(/^"|"$/g, '')}"`,
+    },
+    body: JSON.stringify(definition),
+  });
+}
+
+export function createDatabaseRow(
+  path: string,
+  payload: DatabaseRowCreate,
+): Promise<DatabaseRow> {
+  return request<DatabaseRow>(`/databases/${encodeNotePath(path)}/rows`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 }

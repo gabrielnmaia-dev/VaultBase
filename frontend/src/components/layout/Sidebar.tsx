@@ -3,11 +3,23 @@ import { useState } from 'react';
 
 import { rebuildIndex } from '../../api/client';
 import { getApiErrorMessage } from '../../api/errors';
-import { notesQueryOptions, tagsQueryOptions } from '../../api/queryKeys';
-import { navigateToNote } from '../../app/router';
+import {
+  databasesQueryOptions,
+  notesQueryOptions,
+  tagsQueryOptions,
+} from '../../api/queryKeys';
+import { navigateToDatabase, navigateToNote } from '../../app/router';
 import type { Route } from '../../app/router';
-import { CloseIcon, NoteIcon, RefreshIcon } from '../../components/icons';
+import {
+  CloseIcon,
+  DatabaseIcon,
+  NoteIcon,
+  PlusIcon,
+  RefreshIcon,
+  WarningIcon,
+} from '../../components/icons';
 import { ThemeToggle } from '../../components/ThemeToggle';
+import { CreateDatabaseDialog } from '../../features/databases/CreateDatabaseDialog';
 
 interface SidebarProps {
   open: boolean;
@@ -17,6 +29,7 @@ interface SidebarProps {
 
 export function Sidebar({ open, onClose, route }: SidebarProps) {
   const [tag, setTag] = useState('');
+  const [createDbOpen, setCreateDbOpen] = useState(false);
   const [rebuildMessage, setRebuildMessage] = useState<{
     kind: 'success' | 'error';
     text: string;
@@ -25,6 +38,7 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
 
   const tagsQuery = useQuery(tagsQueryOptions());
   const notesQuery = useQuery(notesQueryOptions(tag || undefined));
+  const databasesQuery = useQuery(databasesQueryOptions());
 
   const rebuild = useMutation({
     mutationFn: rebuildIndex,
@@ -120,6 +134,60 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
         ) : null}
       </div>
 
+      <div className="border-b border-border px-2 py-2">
+        <div className="flex items-center justify-between px-1 pb-1.5">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-subtle">
+            Databases
+          </span>
+          <button
+            type="button"
+            aria-label="Criar database"
+            onClick={() => setCreateDbOpen(true)}
+            className="inline-flex h-5 w-5 items-center justify-center rounded text-muted hover:bg-hover hover:text-fg"
+          >
+            <PlusIcon className="text-[13px]" />
+          </button>
+        </div>
+
+        {databasesQuery.data && databasesQuery.data.length > 0 ? (
+          <ul className="space-y-0.5" aria-label="Lista de databases">
+            {databasesQuery.data.map((db) => {
+              const active = route.name === 'database' && route.path === db.path;
+              return (
+                <li key={db.path}>
+                  <button
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => {
+                      navigateToDatabase(db.path);
+                      onClose();
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors ${
+                      active
+                        ? 'bg-active text-fg'
+                        : 'text-muted hover:bg-hover hover:text-fg'
+                    }`}
+                  >
+                    <DatabaseIcon className="shrink-0 text-[13px] text-subtle" />
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {db.name}
+                    </span>
+                    {db.has_errors ? (
+                      <WarningIcon
+                        className="shrink-0 text-[13px] text-danger"
+                        aria-label="Database com problemas"
+                      />
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="px-1 py-1 text-xs text-subtle">Nenhuma database.</p>
+        )}
+      </div>
+
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between px-3 pb-1.5 pt-3">
           <span className="text-[11px] font-medium uppercase tracking-wider text-subtle">
@@ -197,6 +265,10 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
           )}
         </div>
       </div>
+
+      {createDbOpen ? (
+        <CreateDatabaseDialog open onOpenChange={setCreateDbOpen} />
+      ) : null}
     </aside>
   );
 }

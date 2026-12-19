@@ -1,7 +1,16 @@
 import { queryOptions } from '@tanstack/react-query';
 
-import { getGraph, getLocalGraph, getNote, listNotes, listTags } from './client';
-import type { GraphParams } from './client';
+import {
+  getDatabase,
+  getDatabaseRows,
+  getGraph,
+  getLocalGraph,
+  getNote,
+  listDatabases,
+  listNotes,
+  listTags,
+} from './client';
+import type { DatabaseRowsParams, GraphParams } from './client';
 
 /**
  * Chaves de query centralizadas para invalidar/refazer com segurança depois de
@@ -16,6 +25,10 @@ export const queryKeys = {
     ['search', q, tag ?? null, limit] as const,
   graph: (params: GraphParams) => ['graph', params] as const,
   localGraph: (path: string, depth: number) => ['local-graph', path, depth] as const,
+  databases: ['databases'] as const,
+  database: (path: string) => ['database', path] as const,
+  databaseRowsPrefix: (path: string) => ['database-rows', path] as const,
+  databaseRows: (params: DatabaseRowsParams) => ['database-rows', params.path, params] as const,
 };
 
 export const notesQueryOptions = (tag?: string) =>
@@ -46,4 +59,22 @@ export const localGraphQueryOptions = (path: string, depth: number) =>
   queryOptions({
     queryKey: queryKeys.localGraph(path, depth),
     queryFn: () => getLocalGraph({ path, depth }),
+  });
+
+export const databasesQueryOptions = () =>
+  queryOptions({
+    queryKey: queryKeys.databases,
+    queryFn: listDatabases,
+  });
+
+export const databaseQueryOptions = (path: string) =>
+  queryOptions({
+    queryKey: queryKeys.database(path),
+    queryFn: () => getDatabase(path),
+  });
+
+export const databaseRowsQueryOptions = (params: DatabaseRowsParams) =>
+  queryOptions({
+    queryKey: queryKeys.databaseRows(params),
+    queryFn: () => getDatabaseRows(params),
   });

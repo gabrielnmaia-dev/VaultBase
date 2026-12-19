@@ -6,6 +6,7 @@ import { ErrorBoundary } from './app/ErrorBoundary';
 import { navigateToGraph, useRoute } from './app/router';
 import { ThemeProvider } from './app/ThemeProvider';
 import { GraphIcon } from './components/icons';
+import { DatabasePage } from './features/databases/DatabasePage';
 import { DesktopGate } from './features/desktop/DesktopGate';
 import { NoteView } from './features/notes/NoteView';
 
@@ -72,8 +73,15 @@ function VaultBaseApp() {
   }, [route]);
 
   const title =
-    route.name === 'home' ? 'Início' : route.name === 'graph' ? 'Grafo global' : 'Nota';
-  const subtitle = route.name === 'note' ? route.path : undefined;
+    route.name === 'home'
+      ? 'Início'
+      : route.name === 'graph'
+        ? 'Grafo global'
+        : route.name === 'database'
+          ? 'Database'
+          : 'Nota';
+  const subtitle =
+    route.name === 'note' || route.name === 'database' ? route.path : undefined;
 
   return (
     <ErrorBoundary>
@@ -84,6 +92,8 @@ function VaultBaseApp() {
               <HomeView />
             ) : route.name === 'note' ? (
               <NoteView path={route.path} />
+            ) : route.name === 'database' ? (
+              <DatabasePage path={route.path} />
             ) : (
               <Suspense
                 fallback={<div className="p-6 text-sm text-muted">Carregando grafo…</div>}

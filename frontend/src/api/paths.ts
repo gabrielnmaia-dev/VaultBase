@@ -16,6 +16,11 @@ export function noteHashPath(path: string): string {
   return `#/note/${encodeNotePath(path)}`;
 }
 
+/** Codifica um caminho de database (.vbase) para a rota hash (#/database/...). */
+export function databaseHashPath(path: string): string {
+  return `#/database/${encodeNotePath(path)}`;
+}
+
 /** Decodifica o caminho vindo da rota hash de volta para o path lógico da vault. */
 export function decodeNotePathParam(encoded: string): string {
   return encoded

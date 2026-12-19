@@ -1,9 +1,12 @@
 import { useMemo, useSyncExternalStore } from 'react';
 
-import { decodeNotePathParam, noteHashPath } from '../api/paths';
+import { databaseHashPath, decodeNotePathParam, noteHashPath } from '../api/paths';
 
 export type Route =
-  { name: 'home' } | { name: 'note'; path: string } | { name: 'graph'; from?: string };
+  | { name: 'home' }
+  | { name: 'note'; path: string }
+  | { name: 'database'; path: string }
+  | { name: 'graph'; from?: string };
 
 /** Converte o hash atual da URL em uma rota tipada. */
 export function parseHash(hash: string): Route {
@@ -14,6 +17,12 @@ export function parseHash(hash: string): Route {
     const encoded = raw.slice('/note/'.length);
     if (!encoded) return { name: 'home' };
     return { name: 'note', path: decodeNotePathParam(encoded) };
+  }
+
+  if (raw.startsWith('/database/')) {
+    const encoded = raw.slice('/database/'.length);
+    if (!encoded) return { name: 'home' };
+    return { name: 'database', path: decodeNotePathParam(encoded) };
   }
 
   if (raw === '/graph' || raw.startsWith('/graph?')) {
@@ -47,6 +56,10 @@ export function navigateTo(hash: string) {
 
 export function navigateToNote(path: string) {
   navigateTo(noteHashPath(path));
+}
+
+export function navigateToDatabase(path: string) {
+  navigateTo(databaseHashPath(path));
 }
 
 export function navigateToGraph(from?: string) {
