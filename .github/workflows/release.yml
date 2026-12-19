@@ -550,8 +550,9 @@ jobs:
         run: |
           sudo -u builder bash -c '
             cd /home/builder/vaultbase-bin
-            # Extrai depends e makedepends do .SRCINFO (sem operadores de versao)
-            DEPS=$(grep -E "^(depends|makedepends) = " .SRCINFO | sed -E "s/^[^=]+ = //" | tr -d "[]" | tr " " "\n" | grep -v "^$" | sed -E "s/[<>=].*//")
+            # Extrai depends e makedepends do .SRCINFO (sem optdepends, sem operadores de versao)
+            # \b garante que "depends" nao case dentro de "optdepends".
+            DEPS=$(grep -E "\b(depends|makedepends) = " .SRCINFO | sed -E "s/.* = //" | tr -d "[]" | tr ";" "\n" | grep -v "^$" | sed -E "s/[<>=].*//")
             if [ -z "$DEPS" ]; then
               echo "AVISO: nenhuma dependencia encontrada no .SRCINFO"
             fi
@@ -574,14 +575,12 @@ jobs:
         run: |
           sudo -u builder bash -c '
             cd /home/builder/vaultbase-bin
-            PKGVER=$(grep "^pkgver=" PKGBUILD | cut -d= -f2)
+            # Remove comentario após o valor (ex.: "0.1.0  # comentario")
+            PKGVER=$(grep "^pkgver=" PKGBUILD | cut -d= -f2 | awk "{print \$1}")
             echo "pkgver no PKGBUILD: $PKGVER"
-            # Versao do projeto vem do app/__version__.py (via check_versions)
-            PROJ_VER=$(python3 -c "import sys; sys.path.insert(0, '/home/builder/../..'); from app import __version__; print(__version__)" 2>/dev/null || true)
-            if [ -z "$PROJ_VER" ]; then
-              # Fallback: ler direto do arquivo
-              PROJ_VER=$(grep "^__version__=" /home/builder/../../app/__version__.py 2>/dev/null | cut -d= -f2 | tr -d '"' || true)
-            fi
+            # Versao do projeto vem do app/__version__.py (via check_versions.py)
+            # $GITHUB_WORKSPACE eh o diretorio do checkout no container.
+            PROJ_VER=$(grep "^__version__ = " "$GITHUB_WORKSPACE/app/__version__.py" 2>/dev/null | cut -d'"' -f2 || true)
             echo "versao do projeto: $PROJ_VER"
             if [ "$PKGVER" != "$PROJ_VER" ]; then
               echo "ERRO: pkgver ($PKGVER) difere da versao do projeto ($PROJ_VER)" >&2
