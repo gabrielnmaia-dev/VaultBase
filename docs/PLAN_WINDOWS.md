@@ -38,9 +38,10 @@ Este plano cobre:
    maiúsculas/minúsculas) na resolução de links e em `core/vault.py`, com
    testes.
 6. Criar `.github/workflows/release.yml` com matriz
-   `ubuntu-22.04` (AppImage + deb) e `windows-latest` (NSIS), cache, upload
-   de artefatos e job de testes (`pytest` + `vitest`) em Linux e Windows
-   antes do build. Actions fixas por hash de commit.
+   `ubuntu-22.04`, `archlinux` (AppImage + deb) e `windows-latest` (NSIS),
+   cache, upload de artefatos e job de testes (`pytest` + `vitest`) em
+   Linux (Ubuntu e Arch) e Windows antes do build. Actions fixas por hash
+   de commit.
 7. Escrever `docs/RELEASE.md` com instruções de geração local, disparo do CI,
    requisitos (FUSE 2 para AppImage, SmartScreen no Windows) e checklist de
    teste manual do instalador.

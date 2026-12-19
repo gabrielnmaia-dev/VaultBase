@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest]
+        os: [ubuntu-22.04, archlinux, windows-latest]
 
     steps:
       - name: Checkout do repositorio
@@ -50,6 +50,18 @@ jobs:
             ~/.cargo/git
             frontend/src-tauri/target
           key: ${{ runner.os }}-cargo-${{ hashFiles('frontend/src-tauri/Cargo.lock') }}
+
+      - name: Instalar dependencias do sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if command -v pacman >/dev/null 2>&1; then
+            # Arch Linux
+            sudo pacman -Syu --noconfirm python python-pip sqlite base-devel
+          else
+            # Ubuntu/Debian
+            sudo apt-get update -y
+            sudo apt-get install -y --no-install-recommends python3 python3-pip python3-venv sqlite3
+          fi
 
       - name: Instalar Python
         uses: actions/setup-python@v5  # TODO: fixar por hash de commit
@@ -91,6 +103,12 @@ jobs:
           - os: ubuntu-22.04
             format: deb
             tauri_target: deb
+          - os: archlinux
+            format: appimage
+            tauri_target: appimage
+          - os: archlinux
+            format: deb
+            tauri_target: deb
           - os: windows-latest
             format: nsis
             tauri_target: nsis
@@ -120,6 +138,31 @@ jobs:
             frontend/src-tauri/target
           key: ${{ runner.os }}-cargo-${{ hashFiles('frontend/src-tauri/Cargo.lock') }}
 
+      - name: Instalar dependencias do sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if command -v pacman >/dev/null 2>&1; then
+            # Arch Linux: dependencias do Tauri + empacotamento
+            sudo pacman -Syu --noconfirm \
+              base-devel curl wget openssl gtk3 webkit2gtk libappindicator-gtk3 \
+              librsvg fuse2 dpkg
+          else
+            # Ubuntu/Debian: dependencias do Tauri + empacotamento
+            sudo apt-get update -y
+            sudo apt-get install -y --no-install-recommends \
+              build-essential curl wget libssl-dev libgtk-3-dev \
+              libwebkit2gtk-4.0-dev libayatana-appindicator3-dev librsvg2-dev \
+              fuse2 libfuse2 dpkg-deb
+            # appimagetool (necessario para o tauri gerar .AppImage)
+            wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
+              -O /usr/local/bin/appimagetool
+            chmod +x /usr/local/bin/appimagetool
+          fi
+
+      - name: Instalar NSIS (Windows)
+        if: matrix.os == 'windows-latest'
+        run: choco install nsis -y --no-progress
+
       - name: Instalar Python
         uses: actions/setup-python@v5  # TODO: fixar por hash de commit
         with:
@@ -141,30 +184,10 @@ jobs:
         run: npm ci --prefix frontend
 
       - name: Instalar Rust (estavel)
-        uses: actions-rs/toolchain@v1  # TODO: fixar por hash de commit
+        uses: dtolnay/rust-toolchain@v1  # TODO: fixar por hash de commit
         with:
           toolchain: stable
           profile: minimal
-          override: true
-
-      # ---- Dependencias do sistema do Tauri ----
-      - name: Dependencias do sistema (Linux)
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends \
-            build-essential curl wget libssl-dev libgtk-3-dev \
-            libwebkit2gtk-4.0-dev libayatana-appindicator3-dev librsvg2-dev \
-            fuse2 libfuse2 dpkg-deb
-          # appimagetool (necessario para o tauri gerar .AppImage)
-          wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
-            -O /usr/local/bin/appimagetool
-          chmod +x /usr/local/bin/appimagetool
-
-      # ---- Windows: NSIS (instalador .exe) ----
-      - name: Instalar NSIS (Windows)
-        if: matrix.os == 'windows-latest'
-        run: choco install nsis -y --no-progress
 
       # ---- Gerar o sidecar backend com PyInstaller ----
       - name: Construir sidecar (PyInstaller)
@@ -177,7 +200,8 @@ jobs:
       # ---- Construir o app Tauri (target por plataforma) ----
       # alvo: appimage / deb no Linux, nsis no Windows
       - name: Build Tauri (${{ matrix.tauri_target }})
-        run: npm run tauri build --prefix frontend -- --target ${{ matrix.tauri_target }}
+        run: npx tauri build --target ${{ matrix.tauri_target }}
+        working-directory: frontend
 
       # ---- Upload de artefatos ----
       - name: Upload artefato (${{ matrix.format }})

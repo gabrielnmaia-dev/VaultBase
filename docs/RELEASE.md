@@ -41,17 +41,27 @@ npm run build --prefix frontend
 python scripts/build_sidecar.py
 # -> frontend/src-tauri/binaries/vaultbase-backend-x86_64-unknown-linux-gnu
 
-# 2. Instala ferramentas de empacotamento (Debian/Ubuntu)
-sudo apt-get update -y
-sudo apt-get install -y --no-install-recommends fuse2 libfuse2 dpkg-deb wget
-wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
-  -O /usr/local/bin/appimagetool
-chmod +x /usr/local/bin/appimagetool
+# 2. Instala ferramentas de empacotamento (Linux)
+#    Escolha Debian/Ubuntu ou Arch Linux:
+if command -v pacman >/dev/null 2>&1; then
+  # Arch Linux
+  sudo pacman -Syu --noconfirm fuse2 dpkg wget base-devel
+  wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
+    -O /usr/local/bin/appimagetool
+  chmod +x /usr/local/bin/appimagetool
+else
+  # Debian/Ubuntu
+  sudo apt-get update -y
+  sudo apt-get install -y --no-install-recommends fuse2 libfuse2 dpkg-deb wget
+  wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
+    -O /usr/local/bin/appimagetool
+  chmod +x /usr/local/bin/appimagetool
+fi
 
 # 3. Gera os pacotes (escolha appimage ou deb, ou ambos)
 cd frontend
-npm run tauri build -- --target appimage   # -> .AppImage
-npm run tauri build -- --target deb         # -> .deb
+npx tauri build --target appimage   # -> .AppImage
+npx tauri build --target deb        # -> .deb
 cd ..
 ```
 
@@ -76,7 +86,7 @@ python scripts/build_sidecar.py
 
 # 3. Gera o instalador NSIS
 cd frontend
-npm run tauri build -- --target nsis
+npx tauri build --target nsis
 cd ..
 ```
 
