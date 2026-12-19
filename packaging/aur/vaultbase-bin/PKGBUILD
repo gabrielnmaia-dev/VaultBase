@@ -8,7 +8,7 @@ url="https://github.com/gabrielnmaia-dev/VaultBase"
 license=('CHANGEME')  # <-- DEFINIR ANTES DE PUBLICAR NO AUR (ver docs/LICENSE_DECISION.md)
 depends=(
   'gtk3'              # mapeado de libgtk-3-0 (do control do .deb)
-  'webkit2gtk'        # mapeado de libwebkit2gtk-4.1-0 (do control do .deb)
+  'webkit2gtk-4.1'    # mapeado de libwebkit2gtk-4.1-0 (do control do .deb); no Arch e webkit2gtk-4.1, nao webkit2gtk
   'libsecret'         # necessario pelo plugin store do Tauri
   'openssl'           # necessario pelo sidecar Python (PyInstaller + ruamel.yaml)
 )
