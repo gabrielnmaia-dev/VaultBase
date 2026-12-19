@@ -92,12 +92,34 @@ def resolve_vault_folder(vault: str | Path, rel_folder: str) -> Path:
     return candidate
 
 
+def rel_path_posix(vault: str | Path, file_path: str | Path) -> str:
+    """Retorna o caminho relativo do arquivo em relação à vault, sempre com
+    barras diretas (/), consistente em qualquer SO.
+
+    Única fonte de verdade para caminhos relativos armazenados no índice
+    (banco), na API e no grafo. No Windows, Path.resolve() pode retornar
+    caminhos com barra invertida e maiúsculas diferentes devido ao
+    filesystem ser case-insensitive; esta função centraliza a resolução
+    para evitar divergências entre o que é gravado no índice e o que é
+    consultado posteriormente.
+
+    Nunca usa str(Path) diretamente: sempre converte via as_posix() após
+    resolver contra a raiz da vault.
+    """
+    vault_resolved = Path(vault).resolve()
+    file_resolved = Path(file_path)
+    if not file_resolved.is_absolute():
+        file_resolved = vault_resolved / file_resolved
+    file_resolved = file_resolved.resolve()
+    return file_resolved.relative_to(vault_resolved).as_posix()
+
+
 def atomic_write_bytes(
     target: str | Path,
     data: bytes,
     max_retries: int = _ATOMIC_WRITE_MAX_RETRIES,
     backoff_base: float = _ATOMIC_WRITE_BACKOFF_BASE,
-) -> None:
+) -> str:
     """Grava bytes de forma atômica (arquivo temporário no mesmo dir + os.replace).
 
     No Windows, os.replace pode falhar com PermissionError se o arquivo de
@@ -126,7 +148,7 @@ def atomic_write_bytes(
             try:
                 os.replace(tmp_path, dest)
                 tmp_path = None
-                return
+                return dest.resolve().as_posix()
             except OSError as exc:
                 last_error = exc
                 # No Windows, arquivo em uso -> PermissionError (errno
@@ -151,9 +173,9 @@ def atomic_write_bytes(
         ) from last_error
 
 
-def atomic_write_text(target: str | Path, content: str) -> None:
-    """Grava texto UTF-8 de forma atômica."""
-    atomic_write_bytes(target, content.encode("utf-8"))
+def atomic_write_text(target: str | Path, content: str) -> str:
+    """Grava texto UTF-8 de forma atômica e retorna o caminho POSIX gravado."""
+    return atomic_write_bytes(target, content.encode("utf-8"))
 
 
 def compute_version(raw_bytes: bytes) -> str:

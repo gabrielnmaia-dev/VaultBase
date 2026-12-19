@@ -1,11 +1,12 @@
 """Diagnóstico da falha no Windows: kanban não enxerga nota após PATCH.
 
 Este teste só tem propósito de diagnóstico no CI. Imprime caminhos no índice,
-props da nota depois do PATCH, bytes no disco e resultado da consulta /rows.
-Não deve ser usado como teste de regressão permanente.
+props da nota depois do PATCH, bytes no disco, mtime_ns e resultado da consulta
+/rows. Não deve ser usado como teste de regressão permanente.
 """
 
 import json
+import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -73,7 +74,12 @@ def test_diag_windows_kanban_after_patch(client, vault, tmp_path):
     print(f"\n[DIAG] nota criada em: {note_rel!r}")
     print(f"[DIAG] versão da nota criada: {row.get('version')!r}")
 
-    # 2. PATCH status para "feito"
+    # 2. Diagnóstico ANTES do PATCH: mtime_ns e caminho no disco
+    disk_path = vault / note_rel
+    mtime_ns_before = disk_path.stat().st_mtime_ns if disk_path.is_file() else None
+    print(f"\n[DIAG] mtime_ns ANTES do PATCH: {mtime_ns_before!r}")
+
+    # 3. PATCH status para "feito"
     patched = client.patch(
         f"/notes/{note_rel}/properties",
         headers={"If-Match": f'"{row["version"]}"'},
@@ -84,13 +90,27 @@ def test_diag_windows_kanban_after_patch(client, vault, tmp_path):
         print(f"[DIAG] corpo do PATCH: {patched.text}")
     assert patched.status_code == 200
 
-    # 3. Diagnósticos no disco
-    disk_path = vault / note_rel
+    # 4. Diagnósticos depois do PATCH
+    # 4a. Lista de caminhos em GET /notes
+    notes_list = client.get("/notes").json()
+    print(f"\n[DIAG] caminhos em GET /notes: {[n['path'] for n in notes_list]!r}")
+
+    # 4b. Props de GET /notes/{path}
+    note_detail = client.get(f"/notes/{note_rel}")
+    print(f"\n[DIAG] GET /notes/{note_rel} -> status {note_detail.status_code}")
+    if note_detail.status_code == 200:
+        note_json = note_detail.json()
+        print(f"[DIAG] props da nota: {note_json.get('props')!r}")
+        print(f"[DIAG] version da nota: {note_json.get('version')!r}")
+
+    # 4c. Bytes e mtime_ns no disco depois da escrita
     disk_bytes = disk_path.read_bytes()
+    mtime_ns_after = disk_path.stat().st_mtime_ns
     print(f"\n[DIAG] caminho no disco: {disk_path!r}")
     print(f"[DIAG] existe no disco: {disk_path.is_file()}")
     print(f"[DIAG] bytes no disco (primeiros 300): {disk_bytes[:300]!r}")
-    print(f"[DIAG] mtime do disco: {disk_path.stat().st_mtime!r}")
+    print(f"[DIAG] mtime_ns do disco DEPOIS do PATCH: {mtime_ns_after!r}")
+    print(f"[DIAG] mtime_ns mudou? {mtime_ns_before != mtime_ns_after}")
 
     # 4. Diagnósticos no índice (banco)
     import sqlite3
@@ -99,7 +119,8 @@ def test_diag_windows_kanban_after_patch(client, vault, tmp_path):
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     note_row = conn.execute(
-        "SELECT path, title, updated_at FROM notes WHERE path = ?", (note_rel,)
+        "SELECT path, title, updated_at, content_hash FROM notes WHERE path = ?",
+        (note_rel,),
     ).fetchone()
     print(f"\n[DIAG] linha no índice notes: {dict(note_row) if note_row else None!r}")
     props_rows = conn.execute(

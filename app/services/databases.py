@@ -15,6 +15,7 @@ from app.core.vault import (
     atomic_write_text,
     compute_version,
     matches_etag,
+    rel_path_posix,
     resolve_note_path,
     resolve_vault_folder,
     resolve_vbase_path,
@@ -48,7 +49,7 @@ _UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 def _to_rel_vbase(vault: Path, rel_path: str) -> str:
     resolved = resolve_vbase_path(vault, rel_path)
-    return resolved.relative_to(Path(vault).resolve()).as_posix()
+    return rel_path_posix(vault, resolved)
 
 
 def _load_db_row(conn: sqlite3.Connection, rel: str) -> sqlite3.Row:
@@ -91,7 +92,7 @@ def get_database(
     conn: sqlite3.Connection, vault: Path, rel_path: str
 ) -> dict[str, Any]:
     file_path = resolve_vbase_path(vault, rel_path)
-    rel = file_path.relative_to(Path(vault).resolve()).as_posix()
+    rel = rel_path_posix(vault, file_path)
     row = _load_db_row(conn, rel)
     version = compute_version(file_path.read_bytes()) if file_path.is_file() else ""
     defn = json.loads(row["definition_json"]) if row["definition_json"] else None
@@ -194,7 +195,7 @@ def create_database(
     dumped = dump_vbase_roundtrip(None, defn.model_dump(mode="json", exclude_none=True))
     atomic_write_text(file_path, dumped)
     index_database(conn, vault, file_path)
-    rel = file_path.relative_to(Path(vault).resolve()).as_posix()
+    rel = rel_path_posix(vault, file_path)
     return get_database(conn, vault, rel)
 
 
@@ -237,7 +238,7 @@ def update_database(
     )
     atomic_write_text(file_path, dumped)
     index_database(conn, vault, file_path)
-    rel = file_path.relative_to(Path(vault).resolve()).as_posix()
+    rel = rel_path_posix(vault, file_path)
     return get_database(conn, vault, rel)
 
 
@@ -277,7 +278,7 @@ def create_database_row(
 
     folder_path = resolve_vault_folder(vault, defn.source.folder or "")
     file_path = _pick_unique_note_path(folder_path, _slug_filename(clean_title))
-    note_rel = file_path.relative_to(Path(vault).resolve()).as_posix()
+    note_rel = rel_path_posix(vault, file_path)
     # Valida o caminho final contra as regras de .md da vault.
     resolve_note_path(vault, note_rel)
 
@@ -316,8 +317,9 @@ def create_database_row(
 
     body = (template or f"# {clean_title}\n").replace("{{title}}", clean_title)
     content = update_frontmatter(body, updates=frontmatter)
-    atomic_write_text(file_path, content)
-    index_note(conn, vault, file_path)
+    # Reindexação forçada após escrita pela API.
+    written_path = atomic_write_text(file_path, content)
+    index_note(conn, vault, written_path)
 
     version = compute_version(file_path.read_bytes())
     typed_props: dict[str, dict[str, Any]] = {}
