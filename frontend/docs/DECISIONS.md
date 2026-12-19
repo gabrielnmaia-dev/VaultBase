@@ -319,3 +319,96 @@ detail)`. Falha de rede e respostas 502/503/504 do proxy viram
 - **Reavaliar:** assim que houver vault maior e quando o backend corrigir os
   gaps 1–7; repetir a validação ao vivo com múltiplas notas e requisições
   concorrentes.
+
+## 18. Runtime duplo: navegador, sidecar e Docker de desenvolvimento
+
+- **Contexto:** o mesmo React precisa funcionar no Vite e na webview sem CORS.
+  O desktop de produção usa token/porta dinâmicos; o dev pode reutilizar o
+  backend Docker.
+- **Alternativas:** manter dois clientes; chamar sempre `/api`; detectar Tauri
+  e injetar transporte/base/token no runtime.
+- **Escolha:** `src/api/runtime.ts` resolve `browser`, `tauri-sidecar` ou
+  `tauri-dev-api` pelo `__TAURI_INTERNALS__` e por `VAULTBASE_DEV_API`. O Vite
+  injeta essa variável só no comando de dev; em produção ela é vazia. O cliente
+  mantém uma única implementação e recebe `fetch`, URL e token pelo runtime.
+- **Trade-off:** há estado de conexão em módulo (token apenas em memória), que
+  precisa ser trocado antes de montar as queries. A API de dev precisa ser HTTP
+  em `127.0.0.1` por causa do scope do plugin.
+- **Reavaliar:** se houver múltiplas janelas/vaults simultâneas, o runtime
+  global deverá virar contexto por janela em vez de conexão única.
+
+## 19. Plugin HTTP do Tauri em vez de CORS
+
+- **Contexto:** a webview precisa chamar uma porta dinâmica e enviar Bearer sem
+  abrir CORS no FastAPI.
+- **Alternativas:** `fetch` da webview + CORS; IPC próprio para cada endpoint;
+  plugin HTTP nativo com scope de loopback.
+- **Escolha:** `@tauri-apps/plugin-http`, cujo fetch roda no Rust e não depende
+  de CORS. O scope só permite `http://127.0.0.1:*/*`; o token acompanha todas
+  as chamadas no modo sidecar e não é persistido.
+- **Trade-off:** o plugin adiciona Rust/JS ao bundle e seus erros são tratados
+  pelo mesmo `ApiError`; um backend em outro host/protocolo é bloqueado. A fila
+  de requisições da fase web continua ativa até o bug SQLite ser corrigido.
+- **Reavaliar:** remover a fila após a correção do backend e revisar o scope se
+  houver IPC/binário local diferente; não ampliar para hosts remotos.
+
+## 20. Bootstrap de vault e cache por sessão
+
+- **Contexto:** primeira execução, última vault, troca de pasta e morte do
+  sidecar não podem mostrar dados antigos nem telas mortas.
+- **Alternativas:** esconder esses estados em cada feature; guardar cache entre
+  vaults; um gate antes do app com sessões identificadas.
+- **Escolha:** `DesktopGate` centraliza boas-vindas, "Iniciando…", erros e
+  reinício. `desktopBridge` isola invoke/dialog/store/eventos para testes. A
+  última vault vai em `settings.json`; ao trocar/reiniciar, a key da sessão
+  remonta o app e recria o QueryClient. A troca para o backend antes de iniciar
+  o novo e limpa a rota.
+- **Trade-off:** a conexão fica fora do TanStack Query (é lifecycle do app, não
+  dado de nota); em dev o StrictMode precisa de guarda para não iniciar duas
+  vezes. Só uma vault fica aberta por janela.
+- **Reavaliar:** extrair uma máquina de estados se surgirem mais transições;
+  se houver múltiplas janelas, revisar store e ciclo de vida compartilhados.
+
+## 21. CSP de release e inicialização do tema
+
+- **Contexto:** Tauri exige CSP restrita e sem recursos remotos, mas o script
+  inline que evitava flash de tema seria bloqueado por `script-src 'self'`.
+- **Alternativas:** `unsafe-inline` em produção; hash frágil do script; arquivo
+  local síncrono.
+- **Escolha:** `public/theme-init.js`, carregado no head antes do React, e CSP
+  de release sem scripts inline/remotos. Apenas o `devCsp` libera Vite/HMR e
+  inline de desenvolvimento. Estilos inline seguem permitidos para Radix/React;
+  imagens/fontes/conexões remotas não.
+- **Trade-off:** um arquivo público adicional e uma CSP de dev diferente;
+  DevTools fica desabilitado na configuração da janela, inclusive em release.
+- **Reavaliar:** se algum recurso Markdown local exigir `asset:`/img extra,
+  adicionar apenas o mínimo necessário e testar no WebKitGTK/WKWebView.
+
+## 22. Janela e persistência sem plugin extra
+
+- **Contexto:** lembrar tamanho/posição e última vault sem ampliar os plugins
+  mínimos (shell, dialog, http, store).
+- **Alternativas:** plugin window-state; localStorage; store já permitido.
+- **Escolha:** o Rust guarda geometria em `window-state.json` com escrita no
+  fechamento (eventos de resize/move só atualizam memória); o front guarda só a
+  última vault em `settings.json`. Menu nativo Arquivo tem "Abrir outra vault…"
+  e `CmdOrCtrl+Shift+O`.
+- **Trade-off:** posição salva pode ficar fora da tela se o monitor mudar;
+  escrita no fechamento não cobre crash da janela. Não há várias janelas.
+- **Reavaliar:** limitar posição aos monitores disponíveis e/ou salvar com
+  debounce se isso aparecer em uso real; não adicionar window-state sem motivo.
+
+## 23. Validação desktop realizada
+
+- **Escolha:** além dos testes, abrir `npm run tauri dev` no Linux/Wayland real:
+  tela de boas-vindas renderizada; última vault lida da store; sidecar sobe,
+  lista `ideia.md` e mostra a home no WebKitGTK. Ao matar o sidecar, a tela de
+  erro oferece "Reiniciar" e "Abrir outra vault…". Ao fechar/matar o app, pai e
+  filho do PyInstaller somem do `pgrep`.
+- **Pacote:** `npm run tauri build` gerou AppImage/deb/rpm/pacman; o AppImage
+  foi executado com `--appimage-extract-and-run`, abriu a última vault e listou
+  a nota, sem sidecar restante após o fechamento.
+- **Limitações:** escolha de pasta pelo diálogo, busca/grafo/cliques, troca de
+  vault por menu, edição externa/watch e persistência de geometria ficam no
+  roteiro manual `../../docs/DESKTOP_SMOKE_TEST.md`; macOS não foi executado.
+  O desempenho do grafo denso no WebKitGTK não foi medido com vault real.
