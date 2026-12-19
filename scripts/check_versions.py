@@ -33,6 +33,23 @@ def read_package_json() -> str:
     return data["version"]
 
 
+def read_package_lock() -> str | None:
+    path = ROOT_DIR / "frontend" / "package-lock.json"
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    root_version = data.get("version")
+    package_version = data.get("packages", {}).get("", {}).get("version")
+    if not root_version or not package_version:
+        fail(f"nao foi possivel ler versao raiz em {path}")
+    if root_version != package_version:
+        fail(
+            f"versoes divergentes dentro de {path}: "
+            f"raiz={root_version}, packages['']={package_version}"
+        )
+    return root_version
+
+
 def read_tauri_conf() -> str:
     path = ROOT_DIR / "frontend" / "src-tauri" / "tauri.conf.json"
     text = path.read_text(encoding="utf-8")
@@ -103,6 +120,10 @@ def main() -> None:
         "frontend/src-tauri/Cargo.toml": read_cargo_toml(),
         "app/__version__.py": read_app_version(),
     }
+
+    package_lock_ver = read_package_lock()
+    if package_lock_ver is not None:
+        fontes["frontend/package-lock.json"] = package_lock_ver
 
     cargo_lock_ver = read_cargo_lock()
     if cargo_lock_ver is not None:
