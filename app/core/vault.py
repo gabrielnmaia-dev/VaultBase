@@ -1,11 +1,30 @@
 import hashlib
 import os
 import tempfile
+import time
 from pathlib import Path
 
 
 class UnsafePathError(ValueError):
     """Caminho fora da vault, oculto ou com extensão inválida."""
+
+
+class AtomicWriteError(OSError):
+    """Não foi possível gravar de forma atômica após todas as tentativas.
+
+    No Windows, os.replace falha com PermissionError quando o arquivo de
+    destino está aberto por outro processo (antivírus, explorer, outro
+    handle do próprio app). Tentamos novamente com backoff curto; se
+    persistir, informamos claramente que o arquivo está em uso.
+    """
+
+
+# Número máximo de tentativas de os.replace antes de desistir. Com um
+# backoff de 50 ms, 100 ms, 200 ms, 400 ms e 800 ms, o tempo total é
+# inferior a ~1,6 s, aceitável para uma operação de escrita da UI.
+_ATOMIC_WRITE_MAX_RETRIES = 5
+# Base do backoff exponencial em segundos (primeira espera = base * 2^0).
+_ATOMIC_WRITE_BACKOFF_BASE = 0.05
 
 
 def _resolve_file_path(
@@ -68,11 +87,23 @@ def resolve_vault_folder(vault: str | Path, rel_folder: str) -> Path:
     return candidate
 
 
-def atomic_write_bytes(target: str | Path, data: bytes) -> None:
-    """Grava bytes de forma atômica (arquivo temporário no mesmo dir + os.replace)."""
+def atomic_write_bytes(
+    target: str | Path,
+    data: bytes,
+    max_retries: int = _ATOMIC_WRITE_MAX_RETRIES,
+    backoff_base: float = _ATOMIC_WRITE_BACKOFF_BASE,
+) -> None:
+    """Grava bytes de forma atômica (arquivo temporário no mesmo dir + os.replace).
+
+    No Windows, os.replace pode falhar com PermissionError se o arquivo de
+    destino estiver aberto por outro processo. Nessa situação, tentamos
+    novamente com backoff exponencial curto. Se todas as tentativas
+    falharem, levanta AtomicWriteError com mensagem clara.
+    """
     dest = Path(target)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: str | None = None
+    last_error: OSError | None = None
     try:
         with tempfile.NamedTemporaryFile(
             mode="wb",
@@ -84,14 +115,35 @@ def atomic_write_bytes(target: str | Path, data: bytes) -> None:
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
-        os.replace(tmp_path, dest)
-        tmp_path = None
+
+        attempt = 0
+        while True:
+            try:
+                os.replace(tmp_path, dest)
+                tmp_path = None
+                return
+            except OSError as exc:
+                last_error = exc
+                # No Windows, arquivo em uso -> PermissionError (errno
+                # EACCES). No Linux, os.replace no mesmo filesystem nunca
+                # falha por arquivo em uso; este retry é um safeguard.
+                if attempt >= max_retries:
+                    break
+                attempt += 1
+                time.sleep(backoff_base * (2 ** (attempt - 1)))
     finally:
         if tmp_path is not None:
             try:
                 os.unlink(tmp_path)
             except OSError:
                 pass
+
+    if last_error is not None:
+        raise AtomicWriteError(
+            f"Não foi possível substituir '{dest}' após {max_retries} "
+            f"tentativas (arquivo pode estar em uso por outro processo). "
+            f"Último erro: {last_error}"
+        ) from last_error
 
 
 def atomic_write_text(target: str | Path, content: str) -> None:

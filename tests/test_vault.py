@@ -1,7 +1,11 @@
+import os
 import pytest
+from unittest.mock import patch
 
 from app.core.vault import (
+    AtomicWriteError,
     UnsafePathError,
+    atomic_write_bytes,
     atomic_write_text,
     compute_version,
     matches_etag,
@@ -133,6 +137,51 @@ def test_atomic_write_text_creates_and_replaces_without_leftovers(vault):
 
     atomic_write_text(target, "atualizada\n")
     assert target.read_text(encoding="utf-8") == "atualizada\n"
+    assert [p.name for p in target.parent.iterdir() if p.name.startswith(".tmp")] == []
+
+
+def _permission_error():
+    exc = PermissionError(13, "Permission denied")
+    exc.errno = 13  # EACCES no Windows
+    return exc
+
+
+def test_atomic_write_retries_then_succeeds(vault):
+    # os.replace falha nas duas primeiras tentativas (arquivo em uso) e
+    # sucesso na terceira; o conteúdo final deve estar correto.
+    target = vault / "sub" / "nova.md"
+    real_replace = os.replace  # captura o replace real antes do patch
+    calls = {"n": 0}
+
+    def fake_replace(src, dst):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise _permission_error()
+        # Na terceira chamada, faz o replace de verdade (função real).
+        real_replace(src, dst)
+
+    with patch("app.core.vault.os.replace", side_effect=fake_replace):
+        with patch("app.core.vault.time.sleep"):  # acelera o teste
+            atomic_write_bytes(target, b"conteudo final\n")
+
+    assert target.read_text(encoding="utf-8") == "conteudo final\n"
+    assert calls["n"] == 3
+    assert [p.name for p in target.parent.iterdir() if p.name.startswith(".tmp")] == []
+
+
+def test_atomic_write_fails_persistently_raises_clear_error(vault):
+    # os.replace falha sempre; depois de max_retries levanta AtomicWriteError
+    # com mensagem clara e limpa o temporário.
+    target = vault / "sub" / "nova.md"
+
+    with patch("app.core.vault.os.replace", side_effect=_permission_error()):
+        with patch("app.core.vault.time.sleep"):  # acelera o teste
+            with pytest.raises(AtomicWriteError) as excinfo:
+                atomic_write_bytes(target, b"nunca gravado", max_retries=2)
+
+    assert isinstance(excinfo.value, AtomicWriteError)
+    assert "tentativas" in str(excinfo.value)
+    assert not target.exists()  # arquivo de destino nunca foi criado
     assert [p.name for p in target.parent.iterdir() if p.name.startswith(".tmp")] == []
 
 
