@@ -501,3 +501,103 @@ trade-offs e o que reavaliar. Decisões pequenas e óbvias ficaram de fora.
    path→stem) pode escolher uma nota inesperada em vaults com nomes repetidos.
 5. **Busca**: `score` negativo cru, snippet sem realce e `remove_diacritics 2`
    sem distinção de acento; são decisões de contrato que a UI vai sentir.
+
+---
+
+# Decisões da Fase 3 — Databases (+ base mínima de escrita)
+
+## D25. Base mínima de escrita da Fase 2 incluída na Fase 3
+
+- **Contexto:** o pré-requisito declarado (Fase 2: escrita + editor) não estava
+  presente no repositório.
+- **Alternativas:** bloquear a Fase 3 até entregar o editor completo; entregar
+  junto apenas a infraestrutura mínima de escrita necessária para Databases.
+- **Escolha:** implementar `atomic_write_*`, `compute_version`/`matches_etag`,
+  `yaml_rt.py` (`ruamel.yaml`) e `PATCH /notes/{path}/properties` (`If-Match`
+  `412`/`428`), deixando o editor completo de corpo de notas para depois.
+- **Trade-off:** a edição de notas pela UI acontece via propriedades das
+  databases; o corpo completo continua somente leitura.
+
+## D26. `ruamel.yaml` para round-trip YAML
+
+- **Contexto:** editar frontmatter e arquivos `.vbase` sem destruir comentários
+  nem reformatar arquivos do usuário.
+- **Alternativas:** `PyYAML` (descarta comentários e altera aspas); parser
+  manual (frágil para listas/mapas aninhados); `ruamel.yaml==0.18.10`.
+- **Escolha:** adicionar `ruamel.yaml==0.18.10` ao `requirements.txt` (versão
+  exata e madura).
+- **Trade-off:** nova dependência leve, usada apenas em caminhos de escrita.
+
+## D27. Schema SQLite v3 com `props` tipada e `databases` separada
+
+- **Contexto:** filtrar e ordenar por número/data/texto em vaults grandes sem
+  ler e desserializar todas as notas a cada consulta.
+- **Alternativas:** manter `props(value TEXT)` e filtrar em Python; colunas
+  tipadas + índices compostos em `SCHEMA_VERSION = 3`.
+- **Escolha:** `props(note_path, key, value_json, value_type, value_text, value_num, value_date)`
+  com índices `(key, value_text)`, `(key, value_num)` e `(key, value_date)`,
+  além da tabela `databases` isolada de `notes`/`notes_fts`/grafo.
+- **Trade-off:** migração destrutiva do índice (aceitável porque o SQLite é
+  descartável e reconstruído da vault).
+
+## D28. Benchmark medido com 5000 notas
+
+Teste `tests/test_database_perf.py` (5000 notas geradas com seed fixa, Linux,
+Python 3.14, SQLite WAL + `synchronous=NORMAL`):
+
+- `index_vault` (5000 notas do zero): **2077,5 ms**
+- `query_database_rows` página de 100 (sort por `prazo`): **15,5 ms**
+- `query_database_rows` filtro composto (`status = fazendo AND prioridade >= 4`) + sort desc: **15,5 ms**
+- `query_database_rows` board de 500 cartões: **31,1 ms**
+
+## D29. Segurança SQL do motor de consulta
+
+- **Escolha:** operadores e direções de ordenação validados por whitelist
+  fechada (`ALLOWED_OPS`, `ALLOWED_SORT_DIRS`); nomes de propriedade sempre
+  passados como parâmetro `?`; limites `MAX_FILTER_DEPTH=6`,
+  `MAX_FILTER_NODES=50`, `MAX_SORT_RULES=5`, `MAX_PROP_NAME_LEN=128` e
+  `MAX_LIMIT=500`.
+- **Cobertura:** `tests/test_query.py` testa tentativas de SQL injection em nome
+  de propriedade, valor, operador e direção de ordenação, além de árvores
+  profundas/largas.
+
+## D30. Comparativo com Obsidian Bases (`.base`) e recomendação
+
+Baseado na documentação oficial do Obsidian Bases (`obsidian.md`):
+
+| Aspecto | VaultBase (`.vbase`) | Obsidian Bases (`.base`) |
+| --- | --- | --- |
+| Formato | YAML standalone (`.vbase`) | YAML standalone (`.base`) ou bloco ` ```base ` em notas |
+| Origem / filtro | `source.folder` + `source.where` + filtro de árvore JSON (`and`/`or`/`{prop,op,value}`) | `filters` globais e por view com expressões em string (`file.hasTag("x")`, `status != "done"`) |
+| Tipos | Declarados explicitamente em `properties` (`select`, `relation`, `date`, etc.) | `properties` guarda sobretudo exibição (`displayName`); tipagem vem do frontmatter/Vault |
+| Fórmulas e agregações | Fora de escopo nesta fase | `formulas` e `summaries` nativos |
+| Views | `table`, `board`, `calendar` | `table`, `list`, `cards`, `kanban`, `map` |
+
+- **Recomendação:** manter `.vbase` simples e explícito agora (sem parser de
+  expressões arbitrárias), porque a validação Pydantic + SQL parametrizado
+  oferecem segurança e previsibilidade. Caso no futuro se deseje interoperar
+  com Obsidian Bases, criar um **conversor/importador opcional** (`.base` →
+  `.vbase`) para o subconjunto comum (`folder`/`tag`/views `table`/`kanban`),
+  evitando acoplar o motor principal ao DSL de expressões do Obsidian.
+
+## Pontos de menor certeza da Fase 3 (revisar primeiro)
+
+1. **`_read_version_safe` no retorno de `query_database_rows`:** lê os bytes de
+   cada arquivo da página atual para calcular o SHA-256 (`version`). É rápido
+   para páginas de 100 linhas, mas pode pesar em `limit=500` em discos lentos;
+   vale considerar armazenar `content_hash` na tabela `notes` no futuro.
+2. **Coerção no SQL vs. na exibição:** quando uma nota guarda um número como
+   string `"42"`, `extract_indexed_prop` preenche `value_num` para o SQL filtrar
+   certo; já uma lista aninhada de relação `[[Alvo]]` é normalizada apenas em
+   Python (`parse_relation_value`), então filtros `eq`/`contains` em `relation`
+   dependem da forma serializada em `value_text`.
+3. **Round-trip de listas no `ruamel.yaml`:** `_merge_roundtrip` preserva
+   comentários em mapas (`CommentedMap`), mas substitui listas (`views`,
+   `options`) por completo — comentários inline dentro de itens de lista podem
+   se perder em `PUT /databases/{path}`.
+4. **Conflito de concorrência SQLite (#7 em `BACKEND_GAPS.md`):** deixado fora
+   desta entrega conforme recomendado; o front segue usando a fila serial em
+   `src/api/client.ts` para evitar 500 em chamadas paralelas.
+5. **Drag-and-drop real em WebKitGTK/Linux:** o Kanban com `@dnd-kit/core` foi
+   testado em Vitest com mock do `DndContext`, mas ainda não foi validado com
+   arrasto de mouse real no navegador/WebKitGTK (coberto em `DB_SMOKE_TEST.md`).

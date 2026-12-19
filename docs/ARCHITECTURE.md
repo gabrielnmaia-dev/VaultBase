@@ -212,3 +212,45 @@ MCP, autenticação e UI. Os pontos de extensão naturais são:
   virar gargalo;
 - `links.target` + `notes.stem` para evoluir a resolução de links;
 - `POST /index/rebuild` e watcher para manter o índice atualizado.
+
+---
+
+# Adendo — Base mínima de escrita e Fase 3 (Databases)
+
+## Visão geral
+
+A Fase 3 acrescenta arquivos de definição `.vbase` (YAML), propriedades tipadas
+no índice SQLite (`SCHEMA_VERSION = 3`), motor de consulta em árvore com SQL
+100% parametrizado e a base mínima de escrita da Fase 2 (`atomic_write_*`,
+`version`/`ETag`, `If-Match` `412`/`428` e round-trip YAML via `ruamel.yaml`).
+
+## Novos módulos
+
+| Módulo | Responsabilidade |
+| --- | --- |
+| `app/core/yaml_rt.py` | Round-trip YAML com `ruamel.yaml` (preserva comentários, ordem e wikilinks entre aspas). |
+| `app/core/props.py` | Inferência de tipo, coerção tolerante (`valid: false` sem quebrar), relações nas duas formas YAML e colunas indexadas. |
+| `app/core/database_schema.py` | Validação Pydantic de `.vbase` (`DatabaseDefinition`, `ViewDefinition`, `PropertyDefinition`). |
+| `app/core/query.py` | Compilação de árvore de filtros (`and`/`or`/folha), whitelist fechada de 13 operadores, limites de profundidade/nós, ordenação, paginação e grupos de board. |
+| `app/services/databases.py` | Casos de uso de listagem, detalhe, consulta, criação, atualização (`If-Match` + round-trip) e criação de linha. |
+| `app/api/databases.py` | Router `/databases` (`GET`, `POST`, `PUT`, `GET/POST .../rows`). |
+| `frontend/src/features/databases/` | Views Tabela (`@tanstack/react-table` + `@tanstack/react-virtual`), Kanban (`@dnd-kit/core`), Calendário (CSS Grid), construtor de filtros, editor de propriedades e criação de `.vbase`. |
+
+## Schema SQLite v3
+
+- `props` agora tem `(note_path, key, value_json, value_type, value_text, value_num, value_date)` com índices compostos `(key, value_text)`, `(key, value_num)` e `(key, value_date)`.
+- Nova tabela `databases(path, name, definition_json, errors_json, updated_at)`.
+- `.vbase` **não** entra em `notes`, `notes_fts`, `tags`, `links` nem no grafo.
+
+## Fluxo de escrita com concorrência otimista
+
+1. Leitura (`GET /notes/{path}`, `GET /databases/{path}`, ou linhas de
+   `/databases/{path}/rows`) devolve `version` (SHA-256 curto dos bytes) e
+   header `ETag`.
+2. Escrita (`PATCH /notes/{path}/properties`, `PUT /databases/{path}`) exige
+   `If-Match`; ausente retorna `428`, divergente retorna `412`.
+3. `ruamel.yaml` atualiza apenas as chaves alteradas preservando comentários e
+   corpo; wikilinks de relação são sempre gravados entre aspas.
+4. `atomic_write_text` grava em `.tmp-*` no mesmo diretório, faz `fsync` e
+   executa `os.replace`.
+5. O índice SQLite é atualizado imediatamente na mesma requisição.

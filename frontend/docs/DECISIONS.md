@@ -412,3 +412,29 @@ detail)`. Falha de rede e respostas 502/503/504 do proxy viram
   vault por menu, edição externa/watch e persistência de geometria ficam no
   roteiro manual `../../docs/DESKTOP_SMOKE_TEST.md`; macOS não foi executado.
   O desempenho do grafo denso no WebKitGTK não foi medido com vault real.
+
+## 24. Bibliotecas da Fase 3 (Databases)
+
+- **Contexto:** Tabela virtualizada para milhares de linhas, Kanban com
+  drag-and-drop acessível e Calendário mensal leve.
+- **Escolha (versões exatas, maduras):**
+  - `@tanstack/react-table@8.21.3` — headless para colunas/ordenação.
+  - `@tanstack/react-virtual@3.13.12` — virtualização de linhas na tabela.
+  - `@dnd-kit/core@6.3.1` — drag-and-drop do Kanban sem libs legadas.
+  - Calendário mensal implementado em CSS Grid puro, sem biblioteca externa.
+- **Trade-off:** a virtualização mede altura do container; em `jsdom` (onde a
+  altura é 0) a tabela faz fallback para renderizar as linhas diretamente para
+  que os testes continuem validando conteúdo e edição.
+
+## 25. Edição otimista e estado de filtros por view
+
+- **Contexto:** editar células ou arrastar cartões deve responder imediatamente,
+  revertendo quando o backend rejeita (inclusive `412 Precondition Failed`).
+- **Escolha:** `editCellMutation` em `DatabasePage.tsx` atualiza o cache do
+  TanStack Query em `onMutate` (linhas e grupos do board), restaura o snapshot
+  em `onError` exibindo o `detail`, e invalida `database-rows` em `onSettled`.
+  Rascunhos de filtro e ordenação ficam indexados por `${path}:${viewId}` em
+  estado React (sem `useEffect` síncrono com `setState`).
+- **Reavaliar:** ao salvar novas opções de `select` inline, evitar race entre
+  `PUT /databases` e `PATCH /notes/{path}/properties` caso o usuário clique
+  muito rápido.
