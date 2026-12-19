@@ -1,143 +1,124 @@
-# RELEASE — Gerando instaladores do VaultBase
+# RELEASE — Fluxo completo de releases e distribuição do VaultBase
 
-Guia para gerar os instaladores nativos do VaultBase:
+Este documento descreve o fluxo de ponta a ponta para fazer uma release do
+VaultBase:
 
-- **Linux:** AppImage e `.deb`
-- **Windows:** instalador `.exe` (NSIS)
-- **macOS:** mantido como está (sem alteração, sem assinatura, sem notarização)
+1. `bump_version.py <x.y.z>` — atualiza a versão em todos os artefatos.
+2. Atualizar `CHANGELOG.md` com a seção da versão.
+3. Commit + tag `v<x.y.z>`.
+4. CI roda `check_versions.py`, testes (Linux + Windows), builds
+   (AppImage, deb, NSIS) e o job `publish` (GitHub Release com
+   `SHA256SUMS.txt`).
+5. `update_pkgbuild.sh <versão>` — atualiza o PKGBUILD do AUR a partir do
+   `.deb` da release.
+6. Push manual para o AUR (sem chave SSH no CI).
 
-Ficam **fora de escopo**: assinatura de código, auto-update e suporte a macOS.
+Ficam **fora de escopo**: assinatura de código, auto-update, macOS, Flatpak,
+Snap e publicação automática no AUR.
 
 ---
 
-## 1. Como gerar localmente
+## Fluxo de release (passo a passo)
 
-### Pré-requisitos comuns
-
-| Ferramenta | Finalidade |
-|---|---|
-| Rust (estável) | Compila a casca Tauri e descobre o target triple |
-| Python 3.12 + pip | Executa o backend e o `scripts/build_sidecar.py` |
-| PyInstaller | Empacota o sidecar backend (`requirements-dev.txt`) |
-| Node 26 + npm | Compila o front React e o CLI do Tauri |
-| `npm ci` (frontend) | Instala com versões exatas do `package-lock.json` |
-
-No repositório, rode uma vez:
+### 1. Bump da versão
 
 ```bash
-# Backend (raiz)
-python -m pip install --upgrade pip
-pip install -r requirements.txt -r requirements-dev.txt
+# Escolha a nova versao (sem prefixo v)
+python scripts/bump_version.py 0.2.0
 
-# Frontend
-npm ci --prefix frontend
-npm run build --prefix frontend
+# Verifica que todas as versoes estao consistentes
+python scripts/check_versions.py
 ```
 
-### Linux — AppImage e `.deb`
+Arquivos atualizados:
+- `frontend/package.json`
+- `frontend/src-tauri/tauri.conf.json`
+- `frontend/src-tauri/Cargo.toml`
+- `frontend/src-tauri/Cargo.lock`
+- `app/__version__.py`
+- `packaging/aur/vaultbase-bin/PKGBUILD` (pkgver, se existir)
+
+### 2. Atualizar o CHANGELOG.md
+
+Adicione uma nova seção no topo do `CHANGELOG.md` (formato Keep a Changelog):
+
+```markdown
+## [0.2.0] - 2026-12-18
+
+### Adicionado
+- ...
+
+### Alterado
+- ...
+
+### Corrigido
+- ...
+```
+
+O corpo da GitHub Release será extraído automaticamente desta seção.
+
+### 3. Commit e tag
 
 ```bash
-# 1. Gera o sidecar backend (PyInstaller)
-python scripts/build_sidecar.py
-# -> frontend/src-tauri/binaries/vaultbase-backend-x86_64-unknown-linux-gnu
-
-# 2. Instala ferramentas de empacotamento (Linux)
-#    Escolha Debian/Ubuntu ou Arch Linux:
-if command -v pacman >/dev/null 2>&1; then
-  # Arch Linux
-  sudo pacman -Syu --noconfirm fuse2 dpkg wget base-devel
-  wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
-    -O /usr/local/bin/appimagetool
-  chmod +x /usr/local/bin/appimagetool
-else
-  # Debian/Ubuntu
-  sudo apt-get update -y
-  sudo apt-get install -y --no-install-recommends fuse2 libfuse2 dpkg-deb wget
-  wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
-    -O /usr/local/bin/appimagetool
-  chmod +x /usr/local/bin/appimagetool
-fi
-
-# 3. Gera os pacotes (escolha appimage ou deb, ou ambos)
-cd frontend
-npx tauri build --target appimage   # -> .AppImage
-npx tauri build --target deb        # -> .deb
-cd ..
+git add -A
+git commit -m "chore(release): prepara versao 0.2.0"
+git tag v0.2.0
+git push origin main --tags
 ```
 
-Os artefatos ficam em `frontend/src-tauri/target/release/bundle/`.
+O push da tag dispara o CI de release.
 
-> **AppImage no Linux requer FUSE 2.** Se o sistema só tiver FUSE 3, o
-> AppImage não monta. Instale `fuse2`/`libfuse2` ou use o `.deb` como
-> alternativa. Isso é uma limitação do formato AppImage, não do VaultBase.
+### 4. CI: testes, builds e publish
 
-### Windows — instalador NSIS (`.exe`)
+O workflow `.github/workflows/release.yml` roda:
 
-Este passo **não pode ser validado neste ambiente de desenvolvimento**
-(Linux). Execute numa máquina Windows ou no CI (`windows-latest`).
+1. **check-versions**: `scripts/check_versions.py v0.2.0` (falha se versões
+   divergirem ou não baterem com a tag).
+2. **test**: `pytest` + `vitest` em `ubuntu-22.04` e `windows-latest`.
+3. **build**: AppImage, deb (Linux) e NSIS (Windows).
+4. **publish** (só em tags `v*`): baixa artefatos, gera `SHA256SUMS.txt`,
+   cria/atualiza a GitHub Release com AppImage, deb, exe e checksums.
 
-```powershell
-# 1. Instale o NSIS (compilador de instaladores .exe)
-choco install nsis -y
+O corpo da release vem da seção correspondente do `CHANGELOG.md`.
 
-# 2. Gera o sidecar backend (PyInstaller no Windows)
-python scripts/build_sidecar.py
-# -> frontend/src-tauri/binaries/vaultbase-backend-<triple>.exe
+Todas as actions estão fixas por hash de commit completo (cadeia de
+suprimentos). Para atualizar uma action, consulte o SHA da tag e substitua no
+workflow (documentado no topo do `release.yml`).
 
-# 3. Gera o instalador NSIS
-cd frontend
-npx tauri build --target nsis
-cd ..
+### 5. Atualizar o pacote AUR (manual)
+
+Após a release estar publicada no GitHub:
+
+```bash
+# Baixa o SHA256SUMS.txt da release e atualiza o PKGBUILD
+./scripts/update_pkgbuild.sh 0.2.0
+
+# Teste localmente (opcional, em Arch)
+cd packaging/aur/vaultbase-bin
+makepkg --printsrcinfo > .SRCINFO
+makepkg --skipinteg
+namcap PKGBUILD
+namcap vaultbase-bin-*.pkg.tar.zst
+
+# Push manual para o AUR (sem chave SSH no CI)
+git add PKGBUILD .SRCINFO
+git commit -m "vaultbase-bin 0.2.0-1"
+git push
 ```
 
-O instalador fica em
-`frontend/src-tauri/target/release/bundle/nsis/VaultBase_<versão>.exe`.
+> A publicação no AUR é **manual** pelo mantenedor. Nenhuma chave SSH do AUR
+> deve estar no CI.
 
-> **SmartScreen no Windows:** como o instalador **não é assinado** (fora de
-> escopo), o Windows pode exibir o aviso "Protegido pelo Windows" na primeira
-> execução. Em teste manual, clique em "Mais informações" → "Executar assim
-> mesmo". Não é um defeito do app; é o comportamento padrão do SmartScreen para
-> executáveis não assinados.
+### 6. Licença (CHANGEME)
+
+O arquivo `LICENSE` e o campo `license` do PKGBUILD estão com marcador
+`CHANGEME` até o mantenedor definir a licença (ver
+`docs/LICENSE_DECISION.md`). O CI emite um **warning** enquanto o marcador
+existir. Não publique no AUR nem crie release com `CHANGEME`.
 
 ---
 
-## 2. Como disparar o CI
-
-O workflow `.github/workflows/release.yml` roda automaticamente em:
-
-1. **Push na branch `main`** — executa testes (Linux + Windows) e, se
-   verdes, gera os artefatos (AppImage, deb, NSIS) e faz upload como
-   artefatos do workflow.
-2. **Criação de uma release (`release` types: [created])** — mesmo fluxo;
-   indicado para marcar uma versão estável.
-
-Os artefatos ficam disponíveis na aba "Artifacts" da execução do workflow
-no GitHub Actions.
-
-### Ações fixas por hash de commit
-
-Todas as actions do workflow são fixadas por hash de commit (cadeia de
-suprimentos) para evitar que uma tag mutável seja re-apontada para código
-malicioso. Exemplo:
-
-```yaml
-uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-```
-
-Para atualizar uma action:
-
-1. Consulte o commit SHA da tag desejada:
-   `https://github.com/<owner>/<repo>/commits/<tag>`
-2. Substitua `uses: owner/action@vX` por
-   `uses: owner/action@<sha>  # vX`
-3. Nunca use `main` ou `master` como ref de action.
-
-Algumas actions ainda estão com `TODO: fixar por hash de commit` no
-workflow — complete antes de usar o workflow em produção.
-
----
-
-## 3. Checklist de teste manual do instalador
+## Checklist de teste manual do instalador
 
 Execute **em uma máquina limpa** (ou VM), nunca na máquina de desenvolvimento.
 
@@ -184,17 +165,29 @@ Execute **em uma máquina limpa** (ou VM), nunca na máquina de desenvolvimento.
 
 ---
 
-## 4. Limitações de ambiente
+## Como reverter uma release
 
-Este repositório é desenvolvido em **Linux**. Não há máquina Windows
-disponível para validar localmente:
+Se algo der errado após publicar:
 
-- Geração do instalador NSIS `.exe` (só no CI `windows-latest` ou Windows real).
-- Encerramento da árvore de processos do sidecar no Windows (`tasklist` /
-  `Get-Process`).
-- Retry de `os.replace` quando o arquivo está aberto por outro processo no
-  Windows.
-- Normalização de caminhos com barra invertida no Windows (execução real).
+1. **Apague a tag e a release:**
+   ```bash
+   git tag -d v0.2.0
+   git push origin :refs/tags/v0.2.0
+   # Depois apague a release na interface do GitHub (ou com gh release delete)
+   ```
 
-Esses itens são validados no CI e devem ser confirmados numa máquina Windows
-antes de cada release.
+2. **Corrija o problema** no código, faça o bump novamente e crie uma nova tag.
+
+3. **AUR:** se o PKGBUILD já foi enviado para o AUR, envie uma nova versão
+   com `pkgrel` incrementado (ex.: `0.2.0-2`). Não apague versões antigas do
+   AUR sem motivo.
+
+---
+
+## Limitações de ambiente
+
+- Não há máquina Windows local; testes específicos do Windows rodam no CI
+  (`windows-latest`).
+- Não há chave SSH do AUR; a publicação no AUR é manual pelo mantenedor.
+- O teste gráfico no container Arch (`xvfb-run`) é opcional
+  (`continue-on-error`) e pode falhar sem drivers de vídeo.
