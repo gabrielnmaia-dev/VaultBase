@@ -58,6 +58,73 @@ def test_get_note_returns_detail(client):
     assert body["tags"] == ["dev", "python"]
     assert body["props"] == {"status": "rascunho"}
     assert body["links"] == ["ALVO", "Outro"]
+    assert isinstance(body["version"], str) and len(body["version"]) == 16
+    assert response.headers.get("etag") == f'"{body["version"]}"'
+
+
+def test_patch_note_properties_updates_and_preserves_body(client, vault):
+    detail = client.get("/notes/nota.md")
+    version = detail.json()["version"]
+
+    # Sem If-Match -> 428
+    missing = client.patch(
+        "/notes/nota.md/properties",
+        json={"set": {"status": "feito"}},
+    )
+    assert missing.status_code == 428
+
+    # Versão errada -> 412
+    stale = client.patch(
+        "/notes/nota.md/properties",
+        headers={"If-Match": '"0000000000000000"'},
+        json={"set": {"status": "feito"}},
+    )
+    assert stale.status_code == 412
+
+    # Versão correta -> 200, reindexa e devolve nova versão
+    patched = client.patch(
+        "/notes/nota.md/properties",
+        headers={"If-Match": f'"{version}"'},
+        json={
+            "set": {"status": "feito", "cliente": "[[Alvo]]", "prioridade": 3},
+            "unset": [],
+        },
+    )
+    assert patched.status_code == 200
+    body = patched.json()
+    assert body["props"]["status"] == "feito"
+    assert body["props"]["cliente"] == "[[Alvo]]"
+    assert body["version"] != version
+    assert patched.headers.get("etag") == f'"{body["version"]}"'
+
+    raw = (vault / "nota.md").read_text(encoding="utf-8")
+    assert '"[[Alvo]]"' in raw or "'[[Alvo]]'" in raw
+    assert "[[ALVO]] e [[Outro|alias]]" in raw
+
+    # Unset remove propriedade
+    removed = client.patch(
+        "/notes/nota.md/properties",
+        headers={"If-Match": body["version"]},
+        json={"unset": ["prioridade"]},
+    )
+    assert removed.status_code == 200
+    assert "prioridade" not in removed.json()["props"]
+
+
+def test_patch_note_properties_rejects_unsafe_or_missing(client):
+    res_unsafe = client.patch(
+        "/notes/..%2Ffora.md/properties",
+        headers={"If-Match": '"abc"'},
+        json={"set": {"a": 1}},
+    )
+    assert res_unsafe.status_code == 400
+
+    res_missing = client.patch(
+        "/notes/nao-existe.md/properties",
+        headers={"If-Match": '"abc"'},
+        json={"set": {"a": 1}},
+    )
+    assert res_missing.status_code == 404
 
 
 def test_get_backlinks_is_case_insensitive(client):

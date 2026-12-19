@@ -1,17 +1,40 @@
 import sqlite3
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 from app.core.graph import resolve_links
-from app.core.vault import resolve_note_path
+from app.core.indexer import index_note
+from app.core.vault import (
+    atomic_write_text,
+    compute_version,
+    matches_etag,
+    resolve_note_path,
+)
+from app.core.yaml_rt import update_frontmatter
 
 
 class NoteNotFound(LookupError):
     """Nota não existe no índice."""
 
 
+class PreconditionRequired(ValueError):
+    """Cabeçalho If-Match ausente em operação de escrita."""
+
+
+class VersionConflict(RuntimeError):
+    """Versão da nota no disco diverge do If-Match enviado."""
+
+
 def _to_rel(vault: Path, rel_path: str) -> str:
     resolved = resolve_note_path(vault, rel_path)
     return resolved.relative_to(Path(vault).resolve()).as_posix()
+
+
+def _read_version(file_path: Path) -> str:
+    if not file_path.is_file():
+        return ""
+    return compute_version(file_path.read_bytes())
 
 
 def list_notes(conn: sqlite3.Connection, tag: str | None = None) -> list[sqlite3.Row]:
@@ -61,15 +84,48 @@ def get_note(conn: sqlite3.Connection, vault: Path, rel_path: str) -> dict:
         )
     ]
 
+    file_path = resolve_note_path(vault, rel)
+    version = _read_version(file_path)
+
     return {
         "path": row["path"],
         "title": row["title"],
         "body": row["body"],
         "updated_at": row["updated_at"],
+        "version": version,
         "tags": tags,
         "props": props,
         "links": links,
     }
+
+
+def patch_note_properties(
+    conn: sqlite3.Connection,
+    vault: Path,
+    rel_path: str,
+    updates: Mapping[str, Any],
+    unset: Iterable[str],
+    if_match: str | None,
+) -> dict:
+    file_path = resolve_note_path(vault, rel_path)
+    if not file_path.is_file():
+        raise NoteNotFound(rel_path)
+
+    if not if_match:
+        raise PreconditionRequired("cabeçalho If-Match é obrigatório")
+
+    raw_bytes = file_path.read_bytes()
+    current_version = compute_version(raw_bytes)
+    if not matches_etag(if_match, current_version):
+        raise VersionConflict(
+            "a nota foi alterada no disco; recarregue antes de salvar"
+        )
+
+    raw_text = raw_bytes.decode("utf-8")
+    updated_text = update_frontmatter(raw_text, updates=updates, unset=unset)
+    atomic_write_text(file_path, updated_text)
+    index_note(conn, vault, file_path)
+    return get_note(conn, vault, rel_path)
 
 
 def get_backlinks(conn: sqlite3.Connection, vault: Path, rel_path: str) -> list[sqlite3.Row]:

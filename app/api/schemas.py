@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Any
+
+from pydantic import BaseModel, Field
 
 
 class Health(BaseModel):
@@ -16,9 +18,15 @@ class NoteDetail(BaseModel):
     title: str
     body: str
     updated_at: float
+    version: str
     tags: list[str]
     props: dict[str, str]
     links: list[str]
+
+
+class NotePropertiesPatch(BaseModel):
+    set: dict[str, Any] = Field(default_factory=dict)
+    unset: list[str] = Field(default_factory=list)
 
 
 class Backlink(BaseModel):
