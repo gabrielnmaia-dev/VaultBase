@@ -1,0 +1,7 @@
+CHANGEME — Licença não definida.
+
+Consulte docs/LICENSE_DECISION.md para a comparação de licenças (MIT,
+Apache-2.0, GPL-3.0, AGPL-3.0, proprietária). O campo license do PKGBUILD
+também está com CHANGEME até que a licença seja definida pelo mantenedor.
+
+Não publique no AUR nem crie GitHub Release com este marcador ainda.

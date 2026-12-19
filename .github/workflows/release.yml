@@ -42,6 +42,15 @@ jobs:
       - name: Verifica versoes consistentes
         run: python scripts/check_versions.py ${{ github.ref_name }}
 
+      - name: Aviso se licenca ainda nao definida (CHANGEME)
+        run: |
+          if grep -q "CHANGEME" LICENSE 2>/dev/null; then
+            echo "AVISO: LICENSE ainda contem CHANGEME. Defina a licenca antes de publicar." >&2
+          fi
+          if grep -q "CHANGEME" packaging/aur/vaultbase-bin/PKGBUILD 2>/dev/null; then
+            echo "AVISO: PKGBUILD do AUR ainda contem license=CHANGEME. Defina a licenca antes de publicar no AUR." >&2
+          fi
+
   test:
     name: Testes (${{ matrix.os }})
     needs: check-versions
