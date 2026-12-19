@@ -9,7 +9,12 @@ from watchdog.observers.api import BaseObserver
 from watchdog.observers.polling import PollingObserver
 
 from app.core.db import get_conn
-from app.core.indexer import index_note, remove_note
+from app.core.indexer import (
+    index_database,
+    index_note,
+    remove_database,
+    remove_note,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +63,7 @@ class VaultEventHandler(FileSystemEventHandler):
             rel = Path(path).resolve().relative_to(self.vault)
         except ValueError:
             return None
-        if rel.suffix.lower() != ".md":
+        if rel.suffix.lower() not in {".md", ".vbase"}:
             return None
         if any(part.startswith(".") for part in rel.parts):
             return None
@@ -88,9 +93,12 @@ class VaultEventHandler(FileSystemEventHandler):
             self._timers.pop(rel, None)
         try:
             with self._db_lock:
-                index_note(self._conn, self.vault, rel)
+                if rel.lower().endswith(".vbase"):
+                    index_database(self._conn, self.vault, rel)
+                else:
+                    index_note(self._conn, self.vault, rel)
         except (OSError, ValueError, sqlite3.Error) as exc:
-            # Uma nota quebrada ou caminho inválido não pode derrubar o watcher.
+            # Uma nota ou database quebrada não pode derrubar o watcher.
             logger.warning("Falha ao reindexar %s: %s", rel, exc)
 
     def _remove(self, path: str) -> None:
@@ -99,7 +107,10 @@ class VaultEventHandler(FileSystemEventHandler):
             return
         try:
             with self._db_lock:
-                remove_note(self._conn, rel)
+                if rel.lower().endswith(".vbase"):
+                    remove_database(self._conn, rel)
+                else:
+                    remove_note(self._conn, rel)
         except sqlite3.Error as exc:
             logger.warning("Falha ao remover %s do índice: %s", rel, exc)
 
