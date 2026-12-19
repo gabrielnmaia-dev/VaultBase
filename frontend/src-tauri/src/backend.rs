@@ -137,25 +137,70 @@ fn stop_current(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     };
 
-    let pid = running.child.pid() as libc::pid_t;
-    // SIGTERM permite ao Uvicorn concluir o lifespan (Observer, timers e DB).
-    unsafe {
-        libc::kill(pid, libc::SIGTERM);
+    let pid = running.child.pid();
+    // SIGTERM (Unix) permite ao Uvicorn concluir o lifespan (Observer,
+    // timers e DB). No Windows não existe SIGTERM nativo: usa-se
+    // taskkill /F /T /PID, que encerra o processo e toda a árvore de
+    // filhos (incluindo o bootloader filho do PyInstaller onefile), sem
+    // deixar órfãos.
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .status();
+        // Após o taskkill, aguarda o processo sair (ou o tempo limite).
+        let deadline = Instant::now() + STOP_TIMEOUT;
+        while process_exists(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        running
+            .child
+            .kill()
+            .map_err(|error| format!("Não foi possível encerrar o sidecar: {error}"))
     }
-    let deadline = Instant::now() + STOP_TIMEOUT;
-    while process_exists(pid) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
+    #[cfg(not(target_os = "windows"))]
+    {
+        let pid = pid as libc::pid_t;
+        // SIGTERM permite ao Uvicorn concluir o lifespan (Observer, timers e DB).
+        unsafe {
+            libc::kill(pid, libc::SIGTERM);
+        }
+        let pid_u32 = pid.try_into().unwrap_or(0);
+        let deadline = Instant::now() + STOP_TIMEOUT;
+        while process_exists(pid_u32) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // kill() aguarda/reapa o filho e, com process_group, também elimina um
+        // eventual filho do PyInstaller que não tenha respondido ao SIGTERM.
+        running
+            .child
+            .kill()
+            .map_err(|error| format!("Não foi possível encerrar o sidecar: {error}"))
     }
-    // kill() aguarda/reapa o filho e, com process_group, também elimina um
-    // eventual filho do PyInstaller que não tenha respondido ao SIGTERM.
-    running
-        .child
-        .kill()
-        .map_err(|error| format!("Não foi possível encerrar o sidecar: {error}"))
 }
 
-fn process_exists(pid: libc::pid_t) -> bool {
-    unsafe { libc::kill(pid, 0) == 0 }
+fn process_exists(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        // No Windows, verifica se o PID ainda existe consultando o SO.
+        // taskkill já foi enviado; se o processo sumiu, consideramos encerrado.
+        let output = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV"])
+            .output();
+        match output {
+            Ok(out) => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                // O cabeçalho + uma linha de dados = processo ainda vivo.
+                text.lines().count() > 1
+            }
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let pid = pid as libc::pid_t;
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
 }
 
 fn monitor_backend(
