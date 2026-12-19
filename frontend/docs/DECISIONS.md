@@ -438,3 +438,41 @@ detail)`. Falha de rede e respostas 502/503/504 do proxy viram
 - **Reavaliar:** ao salvar novas opções de `select` inline, evitar race entre
   `PUT /databases` e `PATCH /notes/{path}/properties` caso o usuário clique
   muito rápido.
+
+## 26. Editor de nota completo e reformulação de UX por heurísticas de Nielsen
+
+- **Contexto:** o front era somente leitura e a única escrita era via células
+  de Databases. O backend passou a expor `POST /notes` e `PUT /notes/{path}`
+  com `If-Match`/ETag; a UI precisava deixar criar, abrir e editar notas sem
+  esconder ações nem perder alterações.
+- **Alternativas:** edição inline no Markdown renderizado (arriscada para
+  Markdown e foco/IME); um modal único para leitura e edição; ou alternar
+  modos leitura/edição com um editor dedicado e blocos separados.
+- **Escolha:**
+  - `NoteView` organiza a nota em blocos com cabeçalho e ações visíveis
+    (`Editar nota`, `Nova nota`, `Salvar alterações`, `Cancelar`); o painel
+    direito de contexto só aparece na rota de nota.
+  - `NoteEditor` edita título, tags, corpo e propriedades (`set`/`unset`), com
+    toolbar de Markdown, atalho `Ctrl/Cmd+S`, estado sujo, confirmação antes
+    de descartar e aviso de conflito. `CreateNoteDialog` cria notas com
+    pasta/tags/corpo e preview do caminho.
+  - A versão (`version`) é capturada ao entrar em edição (`editingVersion`) e
+    enviada como `If-Match`; `412` mantém o rascunho e oferece recarregar do
+    disco. O salvamento usa `queryClient.setQueryData` e invalida listas,
+    tags, grafo e backlinks.
+  - Ações e navegação seguem as heurísticas de Nielsen: status visível
+    (salvando/salvo/erro/conflito), controle do usuário (cancelar/descartar),
+    consistência de rótulos e pontos de entrada de criação, prevenção de erros
+    (validação, preview de caminho, `If-Match`), reconhecimento (ações
+    visíveis, notas recentes, busca com atalho), flexibilidade (`Ctrl/Cmd+S`)
+    e minimalismo (blocos, contexto só quando útil).
+  - Branding consistente: `BrandLogo` tema-aware em sidebar/home/DesktopGate,
+    favicon e ícones Tauri gerados a partir de `files/`.
+- **Trade-off:** o editor substitui o corpo inteiro no `PUT` (sem merge
+  linha a linha) e adiciona mais estados/componentes; os testes de
+  `NoteView`/`CreateNoteDialog` cobrem salvar, descarte, `412` e erros. O
+  `npm run format:check` global ainda acusa arquivos pré-existentes fora do
+  escopo; os arquivos tocados foram formatados com Prettier.
+- **Reavaliar:** adicionar exclusão de notas quando o backend expuser o
+  endpoint (hoje não existe), diff/merge fino em conflitos e autosave com
+  debounce se o fluxo real pedir.

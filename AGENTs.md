@@ -148,12 +148,15 @@ frontend/
   arquivo em `.trash/`, YAML quebrado, nota removida do disco, nota editada (sem duplicar),
   tentativa de path traversal.
 
-## 10. Escopo da tarefa atual: base mínima de escrita + Fase 3 (Databases)
+## 10. Escopo da tarefa atual: escrita de notas + Fase 3 (Databases) + UI/UX
 
-As fases 1, 1.5 e o desktop Tauri 2 + sidecar estão concluídos. Como a Fase 2
-(escrita + editor) ainda não está neste repositório, a entrega atual inclui a
-**base mínima de escrita da Fase 2** necessária para os Databases, seguida pela
-**Fase 3 (Databases)**. O plano detalhado está em `docs/PLAN_FASE3.md`.
+As fases 1, 1.5, a base de escrita, a Fase 3 (Databases) e o desktop Tauri 2 +
+sidecar estão concluídos. A entrega atual inclui a **escrita completa de notas**
+(`POST /notes`, `PUT /notes/{path}` com `If-Match`/ETag, round-trip YAML e
+reindexação imediata) e a **reformulação de UI/UX** guiada pelas heurísticas de
+Nielsen (editor de nota por blocos, estados de salvamento/erro/conflito,
+criação de notas e navegação mais clara). O plano detalhado da Fase 3 está em
+`docs/PLAN_FASE3.md`.
 
 ### Regras de escrita (base mínima da Fase 2 — continuam valendo para a Fase 3)
 
@@ -162,9 +165,10 @@ As fases 1, 1.5 e o desktop Tauri 2 + sidecar estão concluídos. Como a Fase 2
   operação explícita e testada.
 - **Concorrência otimista (`If-Match` / `version`):** leituras que serão
   editadas expõem `version` (ex.: hash SHA-256 curto do conteúdo em bytes do
-  arquivo). Operações de alteração (`PATCH /notes/{path}/properties`,
-  `PUT /databases/{path}`) exigem `If-Match` e devolvem `412 Precondition Failed`
-  se a versão no disco divergir (ou `428` se o cabeçalho estiver ausente).
+  arquivo). Operações de alteração (`PUT /notes/{path}`,
+  `PATCH /notes/{path}/properties`, `PUT /databases/{path}`) exigem `If-Match`
+  e devolvem `412 Precondition Failed` se a versão no disco divergir (ou `428`
+  se o cabeçalho estiver ausente).
 - **Round-trip YAML:** usar `ruamel.yaml` para editar frontmatter de notas e
   arquivos `.vbase`, preservando comentários, ordem e formatação sempre que
   possível.
@@ -199,21 +203,22 @@ As fases 1, 1.5 e o desktop Tauri 2 + sidecar estão concluídos. Como a Fase 2
 - Endpoints de leitura: `GET /databases`, `GET /databases/{path}`,
   `GET /databases/{path}/rows` (com `view`, `limit`, `offset` e filtros/ordenação
   temporários).
-- Endpoints de escrita: `PATCH /notes/{path}/properties`, `POST /databases`,
-  `PUT /databases/{path}`, `POST /databases/{path}/rows`.
+- Endpoints de escrita: `POST /notes`, `PUT /notes/{path}`,
+  `PATCH /notes/{path}/properties`, `POST /databases`, `PUT /databases/{path}`,
+  `POST /databases/{path}/rows`.
 - Entregar também: `docs/DATABASES.md` (formato `.vbase` para o usuário),
   `docs/DB_SMOKE_TEST.md`, atualização de `docs/ARCHITECTURE.md` e
   `docs/DECISIONS.md` (incluindo tempo de performance com 5000 notas e
   comparativo com Obsidian Bases se acessível).
 
-**Fora de escopo agora (não implementar):** editor completo de corpo de notas
-(Fase 2 completa), fórmulas, rollups, views galeria/timeline, compatibilidade
-com Obsidian Bases, sincronização, embeddings/RAG, agentes, servidor MCP,
-auto-update, assinatura/notarização de código, macOS, Flatpak, Snap,
-bandeja, atalhos globais e mobile. **Empacotamento e releases (AppImage/deb no
-Linux, NSIS .exe no Windows, pacote AUR vaultbase-bin construído a partir do
-.deb, versionamento único e GitHub Release com checksums) entram no escopo.**
-Publicação automática no AUR continua fora (feita manualmente pelo mantenedor).
+**Fora de escopo agora (não implementar):** fórmulas, rollups, views
+galeria/timeline, compatibilidade com Obsidian Bases, sincronização,
+embeddings/RAG, agentes, servidor MCP, auto-update, assinatura/notarização de
+código, macOS, Flatpak, Snap, bandeja, atalhos globais e mobile. **Empacotamento
+e releases (AppImage/deb no Linux, NSIS .exe no Windows, pacote AUR
+vaultbase-bin construído a partir do .deb, versionamento único e GitHub Release
+com checksums) entram no escopo.** Publicação automática no AUR continua fora
+(feita manualmente pelo mantenedor).
 
 ### Referência: escopo concluído — desktop com Tauri e sidecar
 

@@ -1,13 +1,17 @@
-# Arquitetura do VaultBase — Fases 1 e 1.5
+# Arquitetura do VaultBase — Fases 1, 1.5, 3 e escrita de notas
 
 ## Visão geral
 
 O backend é um índice local da vault. Os arquivos `.md` são a fonte da verdade;
 o SQLite em `data/index.db` é descartável e pode ser reconstruído a qualquer
-momento. A API é somente leitura, exceto por `POST /index/rebuild`.
+momento. A API permite leitura, escrita de notas (criação e edição completa),
+databases `.vbase` e rebuild do índice; toda escrita passa pelo mesmo contrato
+de concorrência otimista e escrita atômica.
 
 A Fase 1.5 acrescenta busca full-text (FTS5), resolução determinística de links
-e endpoints de grafo, sem sair do modelo local-first e sem escrita de notas.
+e endpoints de grafo, sem sair do modelo local-first. A entrega atual adiciona
+`POST /notes` e `PUT /notes/{path}` (ver adendo ao final), além da Fase 3
+(Databases).
 
 ```mermaid
 flowchart LR
@@ -201,10 +205,11 @@ erDiagram
 - Sem telemetria, sem log de conteúdo de nota.
 - Nunca se roda `VACUUM` no índice.
 
-## Fora de escopo nesta fase
+## Fora de escopo na Fase 1/1.5 (histórico)
 
 Escrita/edição de notas pela API, propriedades tipadas, embeddings/RAG, agentes,
-MCP, autenticação e UI. Os pontos de extensão naturais são:
+MCP, autenticação e UI. Esses itens foram sendo entregues nos adendos abaixo.
+Os pontos de extensão naturais são:
 
 - `services/` para novos casos de uso;
 - `core/vault.py` para escrita atômica futura;
@@ -247,10 +252,32 @@ no índice SQLite (`SCHEMA_VERSION = 3`), motor de consulta em árvore com SQL
 1. Leitura (`GET /notes/{path}`, `GET /databases/{path}`, ou linhas de
    `/databases/{path}/rows`) devolve `version` (SHA-256 curto dos bytes) e
    header `ETag`.
-2. Escrita (`PATCH /notes/{path}/properties`, `PUT /databases/{path}`) exige
-   `If-Match`; ausente retorna `428`, divergente retorna `412`.
+2. Escrita (`PUT /notes/{path}`, `PATCH /notes/{path}/properties`,
+   `PUT /databases/{path}`) exige `If-Match`; ausente retorna `428`, divergente
+   retorna `412`.
 3. `ruamel.yaml` atualiza apenas as chaves alteradas preservando comentários e
    corpo; wikilinks de relação são sempre gravados entre aspas.
 4. `atomic_write_text` grava em `.tmp-*` no mesmo diretório, faz `fsync` e
    executa `os.replace`.
 5. O índice SQLite é atualizado imediatamente na mesma requisição.
+
+## Criação e edição completa de notas
+
+- **`POST /notes`**: recebe `title`, `body`, `tags`, e opcionalmente `path` ou
+  `folder`. O caminho é resolvido por `core/vault.py` (sem traversal, ocultas,
+  symlink para fora ou extensão diferente de `.md`); pastas ausentes são
+  criadas e um arquivo existente retorna `409` sem sobrescrita. O corpo é
+  renderizado literalmente com o frontmatter novo (título/tags) e a nota é
+  reindexada na mesma requisição, devolvendo `NoteDetail` + `ETag` (`201`).
+- **`PUT /notes/{path}`**: atualiza `title`, `body`, `tags` e opcionalmente
+  `set`/`unset` de propriedades. Exige `If-Match` com a `version` lida
+  (`428` sem cabeçalho, `412` se o disco mudou). O frontmatter é editado em
+  round-trip por `ruamel.yaml` (`update_note_content`), preservando comentários
+  e ordem; a escrita é atômica e o índice é atualizado antes da resposta, que
+  devolve `NoteDetail` + novo `ETag`.
+- **Frontend**: `NoteView` alterna leitura/edição, exibe a nota em blocos
+  (cabeçalho, corpo, propriedades) e mantém a `version` capturada ao entrar em
+  edição para que um salvamento após alteração externa falhe com `412` em vez
+  de sobrescrever. `NoteEditor` + `NoteProperties` cuidam do formulário,
+  atalho `Ctrl/Cmd+S`, descarte com confirmação e feedback de salvamento;
+  `CreateNoteDialog` cobre a criação com preview do caminho final.

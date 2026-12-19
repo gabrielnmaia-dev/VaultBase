@@ -601,3 +601,74 @@ Baseado na documentação oficial do Obsidian Bases (`obsidian.md`):
 5. **Drag-and-drop real em WebKitGTK/Linux:** o Kanban com `@dnd-kit/core` foi
    testado em Vitest com mock do `DndContext`, mas ainda não foi validado com
    arrasto de mouse real no navegador/WebKitGTK (coberto em `DB_SMOKE_TEST.md`).
+
+---
+
+# Decisões de escrita completa de notas e UI/UX
+
+## D31. Criação e edição completa de notas pela API
+
+- **Contexto:** a UI só permitia editar propriedades via Databases; título e
+  corpo das notas eram somente leitura. A base de escrita (`atomic_write_*`,
+  `compute_version`/`matches_etag`, `yaml_rt.py`) já existia.
+- **Alternativas:** editar arquivos direto no cliente (quebraria o contrato
+  HTTP e a validação de caminhos); expor um endpoint genérico de patch de
+  arquivo; ou manter dois endpoints explícitos (criar e atualizar).
+- **Escolha:** `POST /notes` cria com `title`/`body`/`tags` e `path` ou
+  `folder` opcionais, nunca sobrescreve (`409`) e renderiza o arquivo novo do
+  zero para que um corpo que comece com `---` não seja interpretado como
+  frontmatter. `PUT /notes/{path}` atualiza título, corpo, tags e
+  `set`/`unset` de propriedades, exige `If-Match` (`428`/`412`), usa
+  round-trip YAML, grava atomicamente e reindexa na mesma requisição.
+- **Trade-off:** título/corpo/tags são substituídos em bloco (não há edição
+  parcial de corpo); propriedades usam `set`/`unset` para não apagar chaves não
+  enviadas. Não há endpoint de exclusão de notas nesta entrega.
+
+## D32. Versão capturada ao entrar em edição no frontend
+
+- **Contexto:** o TanStack Query pode atualizar a nota em segundo plano
+  (watcher/external edit) enquanto o usuário edita. Se o salvamento usasse a
+  versão mais recente do cache, uma alteração externa seria sobrescrita em
+  silêncio.
+- **Alternativas:** usar sempre `noteQuery.data.version`; desabilitar refetch
+  durante a edição; ou congelar a versão de edição.
+- **Escolha:** `NoteView` guarda `editingVersion` ao iniciar a edição e envia
+  essa versão no `If-Match`. Em `412`, o editor permanece com o rascunho e
+  oferece recarregar do disco (ou continuar editando após revisar).
+- **Trade-off:** conflito fica explícito ao usuário; recarregar descarta o
+  rascunho local, por isso é uma ação explícita com confirmação de descarte ao
+  cancelar quando há alterações.
+
+## D33. Reformulação de UI/UX guiada por heurísticas de Nielsen
+
+- **Contexto:** a interface anterior escondia ações de edição, misturava
+  navegação e conteúdo e deixava o usuário sem feedback claro ao criar ou
+  salvar notas.
+- **Escolha (mapeamento das heurísticas):**
+  1. **Visibilidade do status:** feedback de `Salvando…`, sucesso, erro e
+     conflito; indicador de alterações não salvas; estados de carregamento
+     explícitos.
+  2. **Correspondência com o mundo real:** ações rotuladas em português
+     (`Nova nota`, `Editar nota`, `Salvar alterações`, `Cancelar`) e blocos
+     com títulos claros (conteúdo, propriedades, contexto).
+  3. **Controle e liberdade:** modo leitura/edição, cancelar com confirmação
+     de descarte, recarregar do disco em conflito.
+  4. **Consistência e padrões:** mesmo botão/diálogo de criação a partir da
+     home, sidebar e topbar; atalho `Ctrl/Cmd+S` para salvar.
+  5. **Prevenção de erros:** `If-Match` com versão capturada, validação de
+     título/caminho no diálogo de criação, preview do caminho final, toolbar
+     de Markdown no editor.
+  6. **Reconhecimento em vez de memorização:** barra de ações fixa com
+     comandos visíveis, busca com atalho exibido, notas recentes na home e
+     painel de contexto apenas na rota da nota.
+  7. **Flexibilidade e eficiência:** atalhos de teclado, edição direta de
+     tags/propriedades e criação em qualquer tela.
+  8. **Estética e minimalismo:** hierarquia por blocos, painel direito fora da
+     home/grafo, tipografia e espaçamento consistentes.
+  9. **Ajuda a reconhecer e corrigir erros:** mensagens de erro da API em
+     português com ação de tentar novamente/recarregar.
+  10. **Ajuda e documentação:** dicas contextuais (atalho de busca) e rótulos
+      acessíveis nos controles.
+- **Trade-off:** mais estados e componentes no frontend (editor, diálogo,
+  toolbar) e mais testes; em troca o fluxo principal de criar/abrir/editar/salvar
+  fica explícito e previsível.
