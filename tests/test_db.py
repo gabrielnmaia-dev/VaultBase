@@ -51,8 +51,8 @@ def fts_count(conn, term):
 def test_schema_version_and_fts_table(tmp_path):
     conn = make_conn(tmp_path)
 
-    assert SCHEMA_VERSION == 3
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert SCHEMA_VERSION == 4
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
     tables = {
         row["name"]
         for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")

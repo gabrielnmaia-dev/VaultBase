@@ -47,6 +47,22 @@ Valida o pacote **contra a release publicada** no GitHub:
 
 Em resumo: `aur-lint` captura problemas de PKGBUILD antes de qualquer release; `arch-package-test` valida o pacote final já publicado.
 
+### Excecoes aceitas pelo `namcap PKGBUILD`
+
+O job `aur-lint` falha se o `namcap PKGBUILD` retornar codigo de saida != 0 **ou**
+se encontrar termos como `error:`, `WARNING:.*not found` ou `dependency.*not found`.
+Avisos aceitaveis (ignorados) sao:
+
+| Aviso do namcap | Por que e aceito |
+|---|---|
+| `PKGBUILD ... is not a valid PKGBUILD` | Nao acontece se o passo anterior `bash -n` passou. |
+| `Reference to ... in PKGBUILD is not a variable` | Nao se aplica ao PKGBUILD atual (nao usamos variaveis na fonte). |
+| `Referencia ao campo license com CHANGEME` | Tratado separadamente na checagem 6 (warning, nao erro). |
+| `sha256sums esta como SKIP` | Tratado separadamente na checagem 6 (warning, nao erro). |
+
+Se um aviso novo aparecer que nao esteja nesta lista, avalie se ele e realmente um
+problema do PKGBUILD antes de adicionar como excecao.
+
 ---
 
 ## Fluxo de release (passo a passo)

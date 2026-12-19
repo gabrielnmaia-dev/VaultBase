@@ -5,9 +5,12 @@ from pathlib import Path
 # recriamos as tabelas em vez de fazer ALTER TABLE parcial.
 # v2: tabela virtual notes_fts + triggers na notes.
 # v3: tabela props tipada (value_json/type/text/num/date) + tabela databases.
+# v4: coluna content_hash na notes para detecção de mudanças por hash (não
+#     somente por mtime), importante no Windows onde a granularidade do mtime
+#     pode ser de ~1s e não detectar escritas rápidas sucessivas.
 # Nunca rodar VACUUM neste banco: o índice é descartável e reconstruído a partir
 # da vault; VACUUM bloqueia o banco e reescreve o arquivo inteiro.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS notes (
@@ -15,7 +18,8 @@ CREATE TABLE IF NOT EXISTS notes (
     stem TEXT NOT NULL,
     title TEXT NOT NULL,
     body TEXT NOT NULL,
-    updated_at REAL NOT NULL
+    updated_at REAL NOT NULL,
+    content_hash TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS tags (

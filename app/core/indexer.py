@@ -1,11 +1,13 @@
 import json
 import logging
 import sqlite3
+import time
 from pathlib import Path
 
 from app.core.database_schema import parse_database_yaml
 from app.core.parser import ParseError, parse_note
 from app.core.props import extract_indexed_prop
+from app.core.vault import compute_version, rel_path_posix
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +18,7 @@ def _rel_path(vault: Path, path: str | Path) -> tuple[Path, str]:
     if not file.is_absolute():
         file = vault / file
     file = file.resolve()
-    return file, file.relative_to(vault).as_posix()
+    return file, rel_path_posix(vault, file)
 
 
 def _is_hidden(rel_path: str) -> bool:
@@ -40,6 +42,10 @@ def index_note(conn: sqlite3.Connection, vault: str | Path, path: str | Path) ->
     updated_at = file.stat().st_mtime
     parsed = parse_note(file)
     stem = Path(rel).stem
+    # Hash do conteúdo completo para detecção de mudanças independentemente
+    # do mtime (crítico no Windows, onde a granularidade do mtime pode ser
+    # de ~1s e não detectar escritas rápidas sucessivas).
+    content_hash = compute_version(file.read_bytes())
 
     with conn:
         conn.execute("DELETE FROM tags WHERE note_path = ?", (rel,))
@@ -47,15 +53,16 @@ def index_note(conn: sqlite3.Connection, vault: str | Path, path: str | Path) ->
         conn.execute("DELETE FROM links WHERE source_path = ?", (rel,))
         conn.execute(
             """
-            INSERT INTO notes (path, stem, title, body, updated_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO notes (path, stem, title, body, updated_at, content_hash)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(path) DO UPDATE SET
                 stem = excluded.stem,
                 title = excluded.title,
                 body = excluded.body,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                content_hash = excluded.content_hash
             """,
-            (rel, stem, parsed["title"], parsed["content"], updated_at),
+            (rel, stem, parsed["title"], parsed["content"], updated_at, content_hash),
         )
         conn.executemany(
             "INSERT OR IGNORE INTO tags (note_path, tag) VALUES (?, ?)",
@@ -144,20 +151,42 @@ def index_vault(conn: sqlite3.Connection, vault: str | Path) -> None:
     for file in vault.rglob("*.md"):
         if not file.is_file():
             continue
-        rel = file.relative_to(vault).as_posix()
         # Symlink para fora da vault é ignorado (e a entrada antiga, se houver,
-        # cai no bloco de remoção abaixo porque não entra em `files`).
-        if not _is_hidden(rel) and _is_inside(vault, file):
+        # cai no bloco de remoção abaixo porque não entra em `files`). A
+        # verificação _is_inside vem antes de rel_path_posix porque o resolve()
+        # de um symlink externo aponta para fora da vault e falharia no
+        # relative_to.
+        if not _is_inside(vault, file):
+            continue
+        rel = rel_path_posix(vault, file)
+        if not _is_hidden(rel):
             files[rel] = file
 
+    now = time.time()
     known = {
-        row["path"]: row["updated_at"]
-        for row in conn.execute("SELECT path, updated_at FROM notes")
+        row["path"]: {
+            "updated_at": row["updated_at"],
+            "content_hash": row["content_hash"] or "",
+        }
+        for row in conn.execute("SELECT path, updated_at, content_hash FROM notes")
     }
 
     for rel, file in files.items():
         try:
-            if known.get(rel) != file.stat().st_mtime:
+            stat = file.stat()
+            mtime = stat.st_mtime
+            entry = known.get(rel)
+            # Suspeito: modificado há menos de 2s (granularidade do mtime no
+            # Windows pode não detectar escritas rápidas). Nesses casos, confere
+            # o hash do conteúdo para decidir se precisa reindexar.
+            recent = (now - mtime) < 2.0
+            if entry is None:
+                index_note(conn, vault, file)
+            elif recent:
+                current_hash = compute_version(file.read_bytes())
+                if entry["content_hash"] != current_hash:
+                    index_note(conn, vault, file)
+            elif entry["updated_at"] != mtime:
                 index_note(conn, vault, file)
         except (ParseError, OSError, ValueError) as exc:
             # Uma nota quebrada não pode impedir a indexação das demais.
@@ -171,8 +200,10 @@ def index_vault(conn: sqlite3.Connection, vault: str | Path) -> None:
     for file in vault.rglob("*.vbase"):
         if not file.is_file():
             continue
-        rel = file.relative_to(vault).as_posix()
-        if not _is_hidden(rel) and _is_inside(vault, file):
+        if not _is_inside(vault, file):
+            continue
+        rel = rel_path_posix(vault, file)
+        if not _is_hidden(rel):
             db_files[rel] = file
 
     known_dbs = {

@@ -125,8 +125,11 @@ def patch_note_properties(
 
     raw_text = raw_bytes.decode("utf-8")
     updated_text = update_frontmatter(raw_text, updates=updates, unset=unset)
-    atomic_write_text(file_path, updated_text)
-    index_note(conn, vault, file_path)
+    # Reindexação forçada após escrita pela API: o índice é atualizado
+    # imediatamente com o conteúdo gravado, não confiando apenas no mtime
+    # (crítico no Windows, onde a granularidade do mtime pode ser ~1s).
+    written_path = atomic_write_text(file_path, updated_text)
+    index_note(conn, vault, written_path)
     return get_note(conn, vault, rel_path)
 
 
