@@ -31,6 +31,21 @@ def test_resolves_valid_relative_path(vault):
     assert resolved.is_file()
 
 
+def test_resolves_backslash_path_windows_style(vault):
+    # Barra invertida (estilo Windows) é normalizada para barra direta
+    # antes da resolução, mantendo o comportamento consistente em qualquer SO.
+    resolved = resolve_note_path(vault, "sub\\aninhada.md")
+
+    assert resolved == (vault / "sub" / "aninhada.md").resolve()
+    assert resolved.is_file()
+
+
+def test_resolves_backslash_path_rejects_traversal(vault):
+    # Traversal com barra invertida também é rejeitado.
+    with pytest.raises(UnsafePathError):
+        resolve_note_path(vault, "sub\\..\\..\\fora.md")
+
+
 @pytest.mark.parametrize(
     "unsafe",
     [

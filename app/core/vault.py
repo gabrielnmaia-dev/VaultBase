@@ -31,9 +31,14 @@ def _resolve_file_path(
     vault: str | Path, rel_path: str, allowed_suffix: str, label: str
 ) -> Path:
     vault = Path(vault).resolve()
-    raw = Path(rel_path)
+    # Normaliza barra invertida (Windows) para barra direta, que é o
+    # separador usado internamente pelo VaultBase (banco, API, grafo). No
+    # Linux o Path trata "\" como parte do nome do arquivo; aqui deixamos
+    # explícito para o comportamento ser consistente em qualquer SO.
+    normalized = rel_path.replace("\\", "/")
+    raw = Path(normalized)
 
-    if not rel_path or raw.is_absolute():
+    if not normalized or raw.is_absolute():
         raise UnsafePathError(f"caminho absoluto ou vazio não é permitido: {rel_path}")
     if ".." in raw.parts:
         raise UnsafePathError(f"caminho com '..' não é permitido: {rel_path}")
