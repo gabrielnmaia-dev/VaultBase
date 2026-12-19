@@ -9,17 +9,42 @@ on:
 permissions:
   contents: read
 
-# Todas as actions abaixo devem ser fixadas por hash de commit
-# (cadeia de suprimentos). Para obter o hash de uma action:
-#   1. actions/checkout@v4 -> 11d5960a326750d5838078e36cf38b85af677262 (v4.4.0)
-#   2. Para as demais, use a ferramenta de pin lookup ou consulte:
-#      https://github.com/<owner>/<repo>/commits/<tag>
-#   3. Substitua `uses: owner/action@vX` por `uses: owner/action@<sha>  # vX`
-# Exemplo de como atualizar:
-#   uses: actions/setup-python@<sha>  # v5
+# Todas as actions abaixo estao fixas por hash de commit completo
+# (cadeia de suprimentos). Para atualizar uma action:
+#   1. Consulte o commit SHA da tag desejada:
+#      https://api.github.com/repos/<owner>/<repo>/git/ref/tags/<tag>
+#   2. Substitua `uses: owner/action@<sha>  # vX` pelo novo SHA.
+#   3. Nunca use `main` ou `master` como ref de action.
+# Hashes obtidos em 2026-12-18:
+#   actions/checkout@v4          -> 11d5960a326750d5838078e36cf38b85af677262
+#   actions/cache@v4             -> 0057852bfaa89a56745cba8c7296529d2fc39830
+#   actions/setup-python@v5      -> a26af69be951a213d495a4c3e4e4022e16d87065
+#   actions/setup-node@v4        -> 49933ea5288caeca8642d1e84afbd3f7d6820020
+#   dtolnay/rust-toolchain@v1    -> d915a31d3cb64096b97269d1c7dd6373c82e7d31
+#   actions/upload-artifact@v4   -> ea165f8d65b6e75b540449e92b4886f43607fa02
+#   actions/download-artifact@v4 -> d3f86a106a0bac45b974a628896c90dbdf5c8093
+
 jobs:
+  check-versions:
+    name: Verifica versao unica
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+    steps:
+      - name: Checkout do repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Instalar Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Verifica versoes consistentes
+        run: python scripts/check_versions.py ${{ github.ref_name }}
+
   test:
     name: Testes (${{ matrix.os }})
+    needs: check-versions
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -31,19 +56,19 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - name: Cache do pip (backend)
-        uses: actions/cache@v4  # TODO: fixar por hash de commit
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('requirements-dev.txt') }}
 
       - name: Cache do npm (frontend)
-        uses: actions/cache@v4  # TODO: fixar por hash de commit
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package-lock.json') }}
 
       - name: Cache do cargo (Rust/Tauri)
-        uses: actions/cache@v4  # TODO: fixar por hash de commit
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
         with:
           path: |
             ~/.cargo/registry
@@ -55,16 +80,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           if command -v pacman >/dev/null 2>&1; then
-            # Arch Linux
             sudo pacman -Syu --noconfirm python python-pip sqlite base-devel
           else
-            # Ubuntu/Debian
             sudo apt-get update -y
             sudo apt-get install -y --no-install-recommends python3 python3-pip python3-venv sqlite3
           fi
 
       - name: Instalar Python
-        uses: actions/setup-python@v5  # TODO: fixar por hash de commit
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
 
@@ -77,7 +100,7 @@ jobs:
         run: python -m pytest
 
       - name: Instalar Node
-        uses: actions/setup-node@v4  # TODO: fixar por hash de commit
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: "26"
           cache: npm
@@ -112,19 +135,19 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - name: Cache do pip (backend)
-        uses: actions/cache@v4  # TODO: fixar por hash de commit
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('requirements-dev.txt') }}
 
       - name: Cache do npm (frontend)
-        uses: actions/cache@v4  # TODO: fixar por hash de commit
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package-lock.json') }}
 
       - name: Cache do cargo (Rust/Tauri)
-        uses: actions/cache@v4  # TODO: fixar por hash de commit
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
         with:
           path: |
             ~/.cargo/registry
@@ -136,18 +159,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           if command -v pacman >/dev/null 2>&1; then
-            # Arch Linux: dependencias do Tauri + empacotamento
             sudo pacman -Syu --noconfirm \
               base-devel curl wget openssl gtk3 webkit2gtk libappindicator-gtk3 \
               librsvg fuse2 dpkg
           else
-            # Ubuntu/Debian: dependencias do Tauri + empacotamento
             sudo apt-get update -y
             sudo apt-get install -y --no-install-recommends \
               build-essential curl wget libssl-dev libgtk-3-dev \
               libwebkit2gtk-4.0-dev libayatana-appindicator3-dev librsvg2-dev \
               fuse2 libfuse2 dpkg-deb
-            # appimagetool (necessario para o tauri gerar .AppImage)
             wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
               -O /usr/local/bin/appimagetool
             chmod +x /usr/local/bin/appimagetool
@@ -158,7 +178,7 @@ jobs:
         run: choco install nsis -y --no-progress
 
       - name: Instalar Python
-        uses: actions/setup-python@v5  # TODO: fixar por hash de commit
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: "3.12"
 
@@ -168,7 +188,7 @@ jobs:
           pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Instalar Node
-        uses: actions/setup-node@v4  # TODO: fixar por hash de commit
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: "26"
           cache: npm
@@ -178,7 +198,7 @@ jobs:
         run: npm ci --prefix frontend
 
       - name: Instalar Rust (estavel)
-        uses: dtolnay/rust-toolchain@v1  # TODO: fixar por hash de commit
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1.0.0
         with:
           toolchain: stable
           profile: minimal
@@ -192,16 +212,75 @@ jobs:
         run: npm run build --prefix frontend
 
       # ---- Construir o app Tauri (target por plataforma) ----
-      # alvo: appimage / deb no Linux, nsis no Windows
       - name: Build Tauri (${{ matrix.tauri_target }})
         run: npx tauri build --target ${{ matrix.tauri_target }}
         working-directory: frontend
 
       # ---- Upload de artefatos ----
       - name: Upload artefato (${{ matrix.format }})
-        uses: actions/upload-artifact@v4  # TODO: fixar por hash de commit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.4.0
         with:
           name: vaultbase-${{ matrix.format }}-${{ matrix.os }}
           path: |
             frontend/src-tauri/target/release/bundle/**/*
           if-no-files-found: warn
+
+  publish:
+    name: Publica release no GitHub
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout do repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Baixa artefatos do build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.4.0
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Lista artefatos baixados
+        run: find dist -type f -exec ls -lh {} \;
+
+      - name: Gera SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cd ..
+
+      - name: Instala gh CLI (ja disponível no GitHub Actions)
+        run: |
+          which gh || (echo "gh CLI nao encontrada" && exit 1)
+
+      - name: Extrai versao da tag
+        id: version
+        run: |
+          TAG=${GITHUB_REF_NAME#v}
+          echo "version=$TAG" >> $GITHUB_OUTPUT
+
+      - name: Cria ou atualiza a GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=${{ steps.version.outputs.version }}
+          TAG="v${VERSION}"
+          # Corpo da release a partir da secao do CHANGELOG
+          RELEASE_BODY=$(awk "/^## \[${VERSION}\]/,/^## \[/" CHANGELOG.md | head -n -1)
+          if [ -z "$RELEASE_BODY" ]; then
+            RELEASE_BODY="Release ${VERSION}"
+          fi
+          # Cria release se nao existir
+          if ! gh release view "${TAG}" --json tagName >/dev/null 2>&1; then
+            gh release create "${TAG}" \
+              --title "VaultBase ${VERSION}" \
+              --notes "${RELEASE_BODY}" \
+              --target main
+          fi
+          # Faz upload dos artefatos e checksums
+          gh release upload "${TAG}" dist/SHA256SUMS.txt dist/* --clobber
