@@ -1,0 +1,240 @@
+name: Lint do PKGBUILD do AUR
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packaging/aur/**'
+  pull_request:
+    paths:
+      - 'packaging/aur/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Todas as actions abaixo estao fixas por hash de commit completo
+# (cadeia de suprimentos). Para atualizar uma action:
+#   1. Consulte o commit SHA da tag desejada:
+#      https://api.github.com/repos/<owner>/<repo>/git/ref/tags/<tag>
+#   2. Substitua `uses: owner/action@<sha>  # vX` pelo novo SHA.
+#   3. Nunca use `main` ou `master` como ref de action.
+# Hashes obtidos em 2026-12-18:
+#   actions/checkout@v4          -> 11d5960a326750d5838078e36cf38b85af677262
+
+jobs:
+  aur-lint:
+    name: Lint do PKGBUILD do AUR
+    runs-on: ubuntu-22.04
+    container: archlinux:latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Instalar git antes do checkout
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm git
+
+      - name: Checkout do repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Configurar safe.directory para o workspace
+        run: |
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Instalar dependencias do container (base-devel, namcap, git)
+        run: |
+          pacman -S --noconfirm base-devel namcap git
+
+      - name: Criar usuario comum (makepkg nao roda como root)
+        run: |
+          useradd -m -G wheel builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
+
+      - name: Copiar PKGBUILD para o usuario builder
+        run: |
+          cp -r packaging/aur/vaultbase-bin /home/builder/vaultbase-bin
+          chown -R builder:builder /home/builder/vaultbase-bin
+
+      - name: 1. Sintaxe do PKGBUILD (bash -n)
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            bash -n PKGBUILD 2>&1 | tee passo.log; exit ${PIPESTATUS[0]}
+            echo "OK: sintaxe do PKGBUILD valida"
+          '
+
+      - name: Resumo do passo 1 em caso de falha
+        if: failure()
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            echo "## Falha no passo 1 (bash -n PKGBUILD)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Ultima linha do passo.log:" >> $GITHUB_STEP_SUMMARY
+            echo '\''```'\'' >> $GITHUB_STEP_SUMMARY
+            tail -80 passo.log >> $GITHUB_STEP_SUMMARY
+            echo '\''```'\'' >> $GITHUB_STEP_SUMMARY
+          '
+
+      - name: Upload do log do passo 1 (se falhar)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.4.0
+        with:
+          name: log-aur-lint-passo1
+          path: packaging/aur/vaultbase-bin/passo.log
+          retention-days: 7
+
+      - name: 2. namcap no PKGBUILD (erros falham; avisos documentados sao ignorados)
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            set +e
+            OUTPUT=$(namcap PKGBUILD 2>&1)
+            RC=$?
+            echo "$OUTPUT"
+            # Excecoes documentadas (avisos aceitaveis no PKGBUILD do AUR):
+            #   - "PKGBUILD ... is not a valid PKGBUILD" -> nao acontece se bash -n passou
+            #   - "Reference to ... in PKGBUILD is not a variable" -> nao se aplica aqui
+            #   - Qualquer aviso relacionado a CHANGEME -> tratado na checagem 5
+            if echo "$OUTPUT" | grep -qiE "error:|WARNING:.*not found|dependency.*not found"; then
+              echo "ERRO: namcap encontrou problemas no PKGBUILD:" >&2
+              echo "$OUTPUT" >&2
+              exit 1
+            fi
+            if [ $RC -ne 0 ]; then
+              echo "ERRO: namcap saiu com codigo $RC" >&2
+              exit 1
+            fi
+            echo "OK: namcap aprovou o PKGBUILD"
+          '
+
+      - name: Resumo do passo 2 em caso de falha
+        if: failure()
+        run: |
+          echo "## Falha no passo 2 (namcap PKGBUILD)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Veja a saida do passo 2 acima." >> $GITHUB_STEP_SUMMARY
+
+      - name: 3. Regenerar .SRCINFO e verificar diferenca (git diff --exit-code)
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            makepkg --printsrcinfo > .SRCINFO.new 2>&1 | tee passo.log; exit ${PIPESTATUS[0]}
+            # Sobrescreve o .SRCINFO com o gerado, para verificar diferenca contra o commitado
+            cp .SRCINFO.new .SRCINFO
+            if ! git diff --exit-code -- .SRCINFO; then
+              echo "ERRO: .SRCINFO esta desatualizado em relacao ao PKGBUILD." >&2
+              echo "Rode: makepkg --printsrcinfo > .SRCINFO" >&2
+              echo "--- diff ---" >&2
+              git diff -- .SRCINFO >&2 || true
+              rm -f .SRCINFO.new
+              exit 1
+            fi
+            rm -f .SRCINFO.new
+            echo "OK: .SRCINFO esta sincronizado com o PKGBUILD"
+          '
+
+      - name: Resumo do passo 3 em caso de falha
+        if: failure()
+        run: |
+          echo "## Falha no passo 3 (.SRCINFO desatualizado)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Rode: makepkg --printsrcinfo > .SRCINFO" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload do log do passo 3 (se falhar)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.4.0
+        with:
+          name: log-aur-lint-passo3
+          path: packaging/aur/vaultbase-bin/passo.log
+          retention-days: 7
+
+      - name: 4. Resolver todas as dependencias (depends + makedepends, sem optdepends)
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            # Extrai depends e makedepends do .SRCINFO (sem optdepends, sem operadores de versao)
+            # \b garante que "depends" nao case dentro de "optdepends".
+            DEPS=$(grep -E "\b(depends|makedepends) = " .SRCINFO | sed -E "s/.* = //" | tr -d "[]" | tr ";" "\n" | grep -v "^$" | sed -E "s/[<>=].*//")
+            if [ -z "$DEPS" ]; then
+              echo "AVISO: nenhuma dependencia encontrada no .SRCINFO"
+            fi
+            FALHOU=0
+            for dep in $DEPS; do
+              echo "Verificando dependencia: $dep"
+              if ! pacman -Sp "$dep" >/dev/null 2>&1; then
+                echo "ERRO: dependencia nao encontrada nos repositorios Arch: $dep" >&2
+                FALHOU=1
+              fi
+            done
+            if [ $FALHOU -ne 0 ]; then
+              echo "ERRO: uma ou mais dependencias nao resolvem. Corrija o PKGBUILD." >&2
+              exit 1
+            fi
+            echo "OK: todas as dependencias resolvem nos repositorios Arch"
+          '
+
+      - name: Resumo do passo 4 em caso de falha
+        if: failure()
+        run: |
+          echo "## Falha no passo 4 (dependencias nao resolvem)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Uma ou mais dependencias do .SRCINFO nao estao nos repositorios Arch." >> $GITHUB_STEP_SUMMARY
+
+      - name: 5. Conferir que pkgver bate com a versao do projeto
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            # Remove comentario apos o valor (ex.: "0.1.0  # comentario")
+            PKGVER=$(grep "^pkgver=" PKGBUILD | cut -d= -f2 | awk "{print \$1}")
+            echo "pkgver no PKGBUILD: $PKGVER"
+            # Versao do projeto vem do app/__version__.py (via check_versions.py)
+            PROJ_VER=$(grep "^__version__ = " "$GITHUB_WORKSPACE/app/__version__.py" 2>/dev/null | cut -d"\"" -f2 || true)
+            echo "versao do projeto: $PROJ_VER"
+            if [ "$PKGVER" != "$PROJ_VER" ]; then
+              echo "ERRO: pkgver ($PKGVER) difere da versao do projeto ($PROJ_VER)" >&2
+              echo "Execute: python scripts/bump_version.py $PROJ_VER" >&2
+              exit 1
+            fi
+            echo "OK: pkgver bate com a versao do projeto"
+          '
+
+      - name: Resumo do passo 5 em caso de falha
+        if: failure()
+        run: |
+          echo "## Falha no passo 5 (pkgver diverge da versao do projeto)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Execute: python scripts/bump_version.py <versao>" >> $GITHUB_STEP_SUMMARY
+
+      - name: 6. Aviso se sha256sums for SKIP ou license for CHANGEME
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            AVISO=0
+            if grep -q "sha256sums=('"'"'SKIP'"'"')" PKGBUILD; then
+              echo "AVISO: sha256sums ainda e SKIP. Atualize com scripts/update_pkgbuild.sh." >&2
+              AVISO=1
+            fi
+            if grep -q "license=('"'"'CHANGEME'"'"')" PKGBUILD; then
+              echo "AVISO: license ainda e CHANGEME. Defina a licenca antes de publicar no AUR." >&2
+              AVISO=1
+            fi
+            if [ $AVISO -eq 1 ]; then
+              echo "AVISO: existem pendencias no PKGBUILD (veja acima)." >&2
+            else
+              echo "OK: sha256sums e license estao definidos."
+            fi
+          '
