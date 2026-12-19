@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, archlinux, windows-latest]
+        os: [ubuntu-22.04, windows-latest]
 
     steps:
       - name: Checkout do repositorio
@@ -101,12 +101,6 @@ jobs:
             format: appimage
             tauri_target: appimage
           - os: ubuntu-22.04
-            format: deb
-            tauri_target: deb
-          - os: archlinux
-            format: appimage
-            tauri_target: appimage
-          - os: archlinux
             format: deb
             tauri_target: deb
           - os: windows-latest

@@ -13,6 +13,14 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "token-do-teste"
 
+# No Windows, sinais (SIGTERM/SIGINT) e o monitor por PARENT_PID
+# (os.kill(pid, 0)) não se comportam como no Unix. Esses testes de
+# encerramento de processo são específicos de Unix e rodam no CI Linux.
+requires_unix = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Sinais e monitor de pai sao específicos do Unix; travar no Windows.",
+)
+
 
 def free_port() -> int:
     with socket.socket() as sock:
@@ -20,6 +28,7 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+@requires_unix
 def test_sidecar_exits_when_parent_disappears(tmp_path):
     # Simula a morte do processo Tauri sem usar um SIGTERM contra o sidecar:
     # o wrapper vive pouco e o monitor por PARENT_PID deve pedir shutdown.
@@ -145,6 +154,7 @@ def test_sidecar_enforces_token_and_host(tmp_path):
         assert invalid_host.status_code == 400
 
 
+@requires_unix
 @pytest.mark.parametrize("shutdown_signal", [signal.SIGTERM, signal.SIGINT])
 def test_sidecar_shuts_down_cleanly(tmp_path, shutdown_signal):
     with running_sidecar(tmp_path) as (process, port):
