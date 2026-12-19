@@ -12,11 +12,12 @@ VaultBase é um app de anotações **local-first** cuja fonte da verdade são
 arquivos `.md` em uma vault local. O backend (FastAPI + SQLite) indexa a vault e
 expõe uma API HTTP em `127.0.0.1:8000`.
 
-Este diretório contém o front **somente leitura** (lista de notas, busca,
-Markdown, backlinks e grafos) e a casca desktop Tauri 2 em `src-tauri/`. No
-navegador, o front conversa com o backend pelo proxy `/api` do Vite. No desktop,
-o Rust inicia o backend como sidecar local e a webview usa o plugin HTTP com um
-token por abertura; não há CORS nem acesso direto a arquivos da vault.
+Este diretório contém o front de notas (lista, busca, Markdown, backlinks,
+grafos e **Databases** com propriedades tipadas em views Tabela, Kanban e
+Calendário) e a casca desktop Tauri 2 em `src-tauri/`. No navegador, o front
+conversa com o backend pelo proxy `/api` do Vite. No desktop, o Rust inicia o
+backend como sidecar local e a webview usa o plugin HTTP com um token por
+abertura; não há CORS nem acesso direto a arquivos da vault.
 
 O dono do projeto é dev backend e vai **estudar e revisar tudo** o que for
 gerado. Então:
@@ -27,17 +28,21 @@ gerado. Então:
 
 ## 2. Princípios inegociáveis
 
-1. **Somente leitura de notas.** O front nunca cria, edita, move ou apaga
-   arquivos da vault. A única operação com efeito é `POST /index/rebuild`, que
-   reconstrói o índice SQLite a partir dos arquivos existentes.
-2. **Mudanças no backend só no escopo desktop aprovado.** A fase atual permite
-   `app/sidecar.py`, autenticação local por token, `TrustedHostMiddleware`, seus
-   testes e o empacotamento descritos em `../docs/DESKTOP_PLAN.md`. Outras
-   lacunas continuam indo para `docs/BACKEND_GAPS.md`, com fallback no front;
-   não amplie o contrato sem aprovação.
+1. **Escrita explícita e segura (regras da Fase 2 + Fase 3).** A edição permitida
+   no escopo atual restringe-se a propriedades de notas (`PATCH /notes/{path}/properties`),
+   criação de linhas de database (`POST /databases/{path}/rows`) e criação/edição
+   de definições `.vbase` (`POST /databases`, `PUT /databases/{path}`). Todas as
+   atualizações usam `If-Match` com `version` (tratando `412` com reversão
+   otimista e aviso claro ao usuário). O front nunca acessa arquivos da vault
+   diretamente e nunca apaga/move notas.
+2. **Mudanças no backend no escopo aprovado.** A fase atual autoriza a base
+   mínima de escrita da Fase 2 e a Fase 3 (Databases) descritas em
+   `../docs/PLAN_FASE3.md`. Sempre regenerar `src/api/schema.d.ts` com
+   `npm run gen:api` quando o contrato OpenAPI mudar.
 3. **Conteúdo de nota não é confiável.** Nunca renderize HTML cru vindo do
    Markdown: proibido `rehype-raw`, `dangerouslySetInnerHTML` ou equivalente. O
-   snippet da busca é texto puro e deve ser exibido como texto.
+   snippet da busca é texto puro e deve ser exibido como texto. Valores de
+   propriedades (inclusive URLs) são sanitizados (rejeitar `javascript:` etc.).
 4. **Local-first e privado.** Sem telemetria, analytics, CDN de fontes/scripts
    ou envio de dados para fora. Fontes locais ou fallback do sistema. O backend
    continua em `127.0.0.1`.
@@ -45,8 +50,8 @@ gerado. Então:
    `openapi.json` (`npm run gen:api`). Não invente campos/endpoints; confirme no
    schema gerado.
 6. **Simplicidade acima de esperteza.** Estado de servidor fica no TanStack
-   Query; lógica pura (wikilinks, transformação do grafo, paths) fica em módulos
-   testáveis sem React.
+   Query; lógica pura (wikilinks, transformação do grafo, coerção/formatação de
+   células, filtros, paths) fica em módulos testáveis sem React.
 
 ## 3. Stack
 
@@ -60,6 +65,8 @@ gerado. Então:
   JS em versões compatíveis). Sem CORS, sem recursos remotos e com CSP restrita.
 - Markdown: `react-markdown` + `remark-gfm`. Sem HTML cru.
 - Grafo: `react-force-graph-2d`.
+- Databases (Fase 3): `@tanstack/react-table`, `@tanstack/react-virtual` e
+  `@dnd-kit/core` (calendário mensal em grade simples, sem lib pesada).
 - Componentes de UI: shadcn/ui (Radix) permitido para paleta de comandos, abas
   e scroll; qualquer outra dependência precisa ser justificada em
   `docs/DECISIONS.md`.
@@ -228,6 +235,8 @@ não editar à mão.
 
 ## 11. Próximas fases (fora de escopo agora)
 
-Edição/criação de notas, propriedades tipadas, auto-update, assinatura/
-notarização, Windows, bandeja, atalhos globais, mobile, i18n, analytics e
-agentes/MCP. O design deve evitar impedir essas fases, mas não implementá-las.
+Editor completo de corpo de notas (Fase 2 completa), fórmulas, rollups, views
+galeria/timeline, compatibilidade com Obsidian Bases, sincronização, auto-update,
+assinatura/notarização, Windows, bandeja, atalhos globais, mobile, i18n,
+analytics e agentes/MCP. O design deve evitar impedir essas fases, mas não
+implementá-las.

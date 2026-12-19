@@ -37,8 +37,10 @@ Ele vai **estudar e revisar tudo que você gerar**. Então:
 
 ## 3. Stack
 
-- Python 3.12, FastAPI, Uvicorn, `sqlite3` da stdlib (sem ORM), `python-frontmatter`, `watchdog`.
-- Testes: `pytest`. Lint/format: `ruff` (adicionar ao `requirements-dev.txt`).
+- Python 3.12+, FastAPI, Uvicorn, `sqlite3` da stdlib (sem ORM), `python-frontmatter`,
+  `ruamel.yaml` (round-trip YAML preservando comentários na escrita de notas e `.vbase`),
+  `watchdog`, `pydantic` (já trazido pelo FastAPI).
+- Testes: `pytest`. Lint/format: `ruff` (em `requirements-dev.txt`).
 - Docker + docker compose para desenvolvimento do backend.
 - Desktop: Tauri 2 (Rust) + front React em `frontend/`; backend empacotado como
   sidecar com PyInstaller (`scripts/build_sidecar.sh`). Versões exatas e sem
@@ -114,9 +116,13 @@ frontend/
 - **Path traversal:** todo caminho vindo de fora (API, agente) passa por `core/vault.py`,
   que resolve contra a raiz da vault e rejeita qualquer coisa que saia dela
   (`..`, links simbólicos, caminhos absolutos). Cobrir com testes.
-- Aceitar apenas arquivos `.md` dentro da vault. Ignorar qualquer pasta que comece com `.`
-  (`.obsidian`, `.trash`, `.git`).
+- Aceitar apenas arquivos `.md` (notas) e `.vbase` (definições de database) dentro
+  da vault, com validadores explícitos por tipo. Ignorar qualquer pasta que comece
+  com `.` (`.obsidian`, `.trash`, `.git`).
 - Nenhum endpoint executa comandos de shell nem lê arquivos fora da vault.
+- SQL de consultas de database sempre parametrizado: nomes de propriedade como
+  parâmetros, operadores por whitelist fechada, limite de profundidade/tamanho na
+  árvore de filtros. Cobrir com testes de injeção de SQL.
 - Nada de segredos no repositório. Usar `.env` (já no `.gitignore`) e manter um `.env.example`.
 - Contêiner roda como usuário não-root (`HOST_UID`/`HOST_GID`).
 
@@ -142,31 +148,81 @@ frontend/
   arquivo em `.trash/`, YAML quebrado, nota removida do disco, nota editada (sem duplicar),
   tentativa de path traversal.
 
-## 10. Escopo da tarefa atual: desktop com Tauri e sidecar
+## 10. Escopo da tarefa atual: base mínima de escrita + Fase 3 (Databases)
 
-As fases 1 e 1.5 estão concluídas. A fase atual entrega uma janela nativa Linux
-e macOS com o front existente e o backend empacotado, sem Docker para o usuário
-final. As mudanças permitidas no backend são pequenas e específicas:
+As fases 1, 1.5 e o desktop Tauri 2 + sidecar estão concluídos. Como a Fase 2
+(escrita + editor) ainda não está neste repositório, a entrega atual inclui a
+**base mínima de escrita da Fase 2** necessária para os Databases, seguida pela
+**Fase 3 (Databases)**. O plano detalhado está em `docs/PLAN_FASE3.md`.
+
+### Regras de escrita (base mínima da Fase 2 — continuam valendo para a Fase 3)
+
+- **Escrita atômica** em `core/vault.py`: gravar em arquivo temporário no mesmo
+  diretório da vault e substituir com `os.replace`. Nunca apagar/mover notas sem
+  operação explícita e testada.
+- **Concorrência otimista (`If-Match` / `version`):** leituras que serão
+  editadas expõem `version` (ex.: hash SHA-256 curto do conteúdo em bytes do
+  arquivo). Operações de alteração (`PATCH /notes/{path}/properties`,
+  `PUT /databases/{path}`) exigem `If-Match` e devolvem `412 Precondition Failed`
+  se a versão no disco divergir (ou `428` se o cabeçalho estiver ausente).
+- **Round-trip YAML:** usar `ruamel.yaml` para editar frontmatter de notas e
+  arquivos `.vbase`, preservando comentários, ordem e formatação sempre que
+  possível.
+- **Autenticação local:** todas as rotas de leitura e escrita seguem protegidas
+  pelo token Bearer quando `API_TOKEN` está definido (modo sidecar).
+- **Reindexação imediata:** após gravar/criar um arquivo `.md` ou `.vbase`,
+  atualizar o índice SQLite na mesma requisição para consistência imediata.
+- **Criação segura de nota:** validar pasta/nome com `core/vault.py` e nunca
+  sobrescrever um arquivo já existente (`409 Conflict`).
+
+### Fase 3 — Databases
+
+- Arquivos de definição `<Nome>.vbase` (YAML) dentro da vault; não são notas e
+  não entram no grafo nem na busca full-text (`notes_fts`).
+- Tipos de propriedade: `text`, `number`, `checkbox`, `date`, `select`,
+  `multi_select`, `url`, `relation`, `list`. Declarados na database (não na
+  nota); coerção tolerante (valor inválido vira `valid: false` sem quebrar).
+- Relação: wikilink (`"[[X]]"` e lista aninhada `[[X]]` sem aspas na leitura;
+  ao escrever, sempre string entre aspas `"[[X]]"`).
+- Pseudo-propriedades: `title`, `path`, `folder`, `tags`, `updated`.
+- Índice SQLite `SCHEMA_VERSION = 3`: tabela `props` tipada (`value_json`,
+  `value_type`, `value_text`, `value_num`, `value_date`) com índices compostos
+  e tabela `databases` (`path`, `name`, `definition_json`, `errors_json`,
+  `updated_at`).
+- Validação da definição com Pydantic; erros viram lista exibível ("com
+  problemas") sem derrubar o indexador.
+- Motor de filtro em árvore (`and`, `or`, `{prop, op, value}`) com lista fechada
+  de operadores (`eq`, `neq`, `contains`, `not_contains`, `gt`, `gte`, `lt`,
+  `lte`, `before`, `after`, `in`, `is_empty`, `is_not_empty`), limite de
+  profundidade/tamanho e SQL 100% parametrizado (nomes de propriedade como
+  parâmetros, operadores por whitelist).
+- Endpoints de leitura: `GET /databases`, `GET /databases/{path}`,
+  `GET /databases/{path}/rows` (com `view`, `limit`, `offset` e filtros/ordenação
+  temporários).
+- Endpoints de escrita: `PATCH /notes/{path}/properties`, `POST /databases`,
+  `PUT /databases/{path}`, `POST /databases/{path}/rows`.
+- Entregar também: `docs/DATABASES.md` (formato `.vbase` para o usuário),
+  `docs/DB_SMOKE_TEST.md`, atualização de `docs/ARCHITECTURE.md` e
+  `docs/DECISIONS.md` (incluindo tempo de performance com 5000 notas e
+  comparativo com Obsidian Bases se acessível).
+
+**Fora de escopo agora (não implementar):** editor completo de corpo de notas
+(Fase 2 completa), fórmulas, rollups, views galeria/timeline, compatibilidade
+com Obsidian Bases, sincronização, embeddings/RAG, agentes, servidor MCP,
+auto-update, assinatura/notarização, Windows, bandeja, atalhos globais e mobile.
+
+### Referência: escopo concluído — desktop com Tauri e sidecar
 
 - `app/sidecar.py`: Uvicorn programático em `127.0.0.1`, configuração por
   `VAULT_PATH`, `DB_PATH`, `PORT` e `API_TOKEN`, com shutdown limpo em
-  `SIGTERM`/`SIGINT` (watcher e conexões encerrados pelo lifespan).
-- Se `API_TOKEN` estiver definido, **todas as rotas** exigem
-  `Authorization: Bearer <token>` com `secrets.compare_digest` e `401` genérico.
-  Sem token (dev/Docker), a autenticação fica desligada e isso é logado como
-  aviso. Não adicionar CORS.
+  `SIGTERM`/`SIGINT`.
+- Se `API_TOKEN` estiver definido, todas as rotas exigem `Authorization: Bearer <token>`
+  com `secrets.compare_digest` e `401` genérico. Não adicionar CORS.
 - `TrustedHostMiddleware` aceita apenas `127.0.0.1` e `localhost`.
-- Fora do Docker, watcher usa `Observer` nativo; `PollingObserver` fica para o
-  caso Docker explicitamente configurado.
-- Testes `pytest` sem Docker para autenticação, host, health do sidecar e
-  encerramento limpo. `scripts/build_sidecar.sh` gera binário PyInstaller por
-  target triple; Linux é construído no Linux e macOS no macOS.
+- Fora do Docker, watcher usa `Observer` nativo; `PollingObserver` fica para Docker.
+- `scripts/build_sidecar.sh` gera binário PyInstaller por target triple.
 - O Tauri gerencia token aleatório por abertura, porta livre, DB por vault em
-  `app_data_dir/indexes/`, logs em `app_log_dir/backend.log` e morte do processo.
-  Plugins mínimos: shell, dialog, http e store; capabilities e CSP mínimas.
-
-O plano aprovado está em `docs/DESKTOP_PLAN.md`; as regras gerais de segurança,
-testes, simplicidade e um commit por passo continuam valendo.
+  `app_data_dir/indexes/`, logs em `app_log_dir/backend.log` e encerramento do sidecar.
 
 ### Referência: escopo concluído da Fase 1.5 — busca, links e grafo
 
