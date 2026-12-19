@@ -19,6 +19,22 @@ export interface NoteDetail {
   links: string[];
 }
 
+export interface NoteCreate {
+  path?: string | null;
+  title: string;
+  folder?: string | null;
+  body?: string;
+  tags?: string[];
+}
+
+export interface NoteUpdate {
+  title: string;
+  body: string;
+  tags?: string[];
+  set?: Record<string, unknown>;
+  unset?: string[];
+}
+
 export interface NotePropertiesPatch {
   set?: Record<string, unknown>;
   unset?: string[];
@@ -94,10 +110,7 @@ export interface FilterLeaf {
   value?: unknown;
 }
 
-export type FilterNode =
-  | FilterLeaf
-  | { and: FilterNode[] }
-  | { or: FilterNode[] };
+export type FilterNode = FilterLeaf | { and: FilterNode[] } | { or: FilterNode[] };
 
 export interface SortRule {
   prop: string;

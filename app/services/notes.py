@@ -1,5 +1,6 @@
+import re
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -10,13 +11,25 @@ from app.core.vault import (
     atomic_write_text,
     compute_version,
     matches_etag,
+    rel_path_posix,
     resolve_note_path,
+    resolve_vault_folder,
 )
-from app.core.yaml_rt import update_frontmatter
+from app.core.yaml_rt import update_frontmatter, update_note_content
+
+_UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 class NoteNotFound(LookupError):
     """Nota não existe no índice."""
+
+
+class NoteAlreadyExists(FileExistsError):
+    """Já existe uma nota no caminho de criação solicitado."""
+
+
+class InvalidNote(ValueError):
+    """Dados de nota inválidos (por exemplo, título vazio)."""
 
 
 class PreconditionRequired(ValueError):
@@ -101,6 +114,123 @@ def get_note(conn: sqlite3.Connection, vault: Path, rel_path: str) -> dict:
     }
 
 
+def _normalize_title(title: str) -> str:
+    clean_title = title.strip()
+    if not clean_title:
+        raise InvalidNote("o título da nota não pode ser vazio")
+    return clean_title
+
+
+def _normalize_tags(tags: Sequence[str]) -> list[str]:
+    """Remove espaços, descarta vazios e evita tags duplicadas na ordem enviada."""
+    result: list[str] = []
+    for raw in tags:
+        tag = str(raw).strip()
+        if tag and tag not in result:
+            result.append(tag)
+    return result
+
+
+def _slug_filename(title: str) -> str:
+    # Mesmo critério usado nas linhas de database: remove caracteres inválidos
+    # em nomes de arquivo e evita arquivos ocultos iniciados por ponto.
+    cleaned = _UNSAFE_FILENAME_RE.sub("", title).strip().strip(".")
+    return cleaned or "Nova nota"
+
+
+def create_note(
+    conn: sqlite3.Connection,
+    vault: Path,
+    *,
+    title: str,
+    body: str = "",
+    tags: Sequence[str] = (),
+    rel_path: str | None = None,
+    folder: str | None = None,
+) -> dict:
+    """Cria uma nota nova sem nunca sobrescrever um arquivo existente."""
+    clean_title = _normalize_title(title)
+    clean_tags = _normalize_tags(tags)
+
+    if rel_path and rel_path.strip():
+        candidate = rel_path.strip()
+    else:
+        folder_path = resolve_vault_folder(vault, folder or "")
+        if folder_path.exists() and not folder_path.is_dir():
+            raise InvalidNote("a pasta informada não é um diretório")
+        folder_rel = folder_path.relative_to(Path(vault).resolve()).as_posix()
+        filename = f"{_slug_filename(clean_title)}.md"
+        candidate = f"{folder_rel}/{filename}" if folder_rel != "." else filename
+
+    file_path = resolve_note_path(vault, candidate)
+    rel = rel_path_posix(vault, file_path)
+    if file_path.exists():
+        raise NoteAlreadyExists(f"já existe uma nota em {rel}")
+
+    frontmatter: dict[str, Any] = {"title": clean_title}
+    if clean_tags:
+        frontmatter["tags"] = clean_tags
+
+    # Renderiza um arquivo novo do zero: o corpo informado é literal e não deve
+    # ser confundido com um frontmatter existente caso comece com "---".
+    content = update_note_content("", updates=frontmatter, body=body)
+    # Escrita atômica + reindexação imediata na mesma requisição.
+    written_path = atomic_write_text(file_path, content)
+    index_note(conn, vault, written_path)
+    return get_note(conn, vault, rel)
+
+
+def update_note(
+    conn: sqlite3.Connection,
+    vault: Path,
+    rel_path: str,
+    *,
+    title: str,
+    body: str,
+    tags: Sequence[str],
+    set_props: Mapping[str, Any] | None = None,
+    unset_props: Iterable[str] = (),
+    if_match: str | None,
+) -> dict:
+    """Salva título, corpo, tags e propriedades de uma nota existente."""
+    file_path = resolve_note_path(vault, rel_path)
+    if not file_path.is_file():
+        raise NoteNotFound(rel_path)
+
+    if not if_match:
+        raise PreconditionRequired("cabeçalho If-Match é obrigatório")
+
+    raw_bytes = file_path.read_bytes()
+    current_version = compute_version(raw_bytes)
+    if not matches_etag(if_match, current_version):
+        raise VersionConflict(
+            "a nota foi alterada no disco; recarregue antes de salvar"
+        )
+
+    clean_title = _normalize_title(title)
+    clean_tags = _normalize_tags(tags)
+
+    updates = dict(set_props or {})
+    # title e tags são controlados pelos campos dedicados, não pelo mapa livre.
+    updates.pop("title", None)
+    updates.pop("tags", None)
+    unset = [key for key in unset_props if key not in {"title", "tags"}]
+
+    updates["title"] = clean_title
+    if clean_tags:
+        updates["tags"] = clean_tags
+    else:
+        unset.append("tags")
+
+    raw_text = raw_bytes.decode("utf-8")
+    updated_text = update_note_content(
+        raw_text, updates=updates, unset=unset, body=body
+    )
+    written_path = atomic_write_text(file_path, updated_text)
+    index_note(conn, vault, written_path)
+    return get_note(conn, vault, rel_path)
+
+
 def patch_note_properties(
     conn: sqlite3.Connection,
     vault: Path,
@@ -133,7 +263,9 @@ def patch_note_properties(
     return get_note(conn, vault, rel_path)
 
 
-def get_backlinks(conn: sqlite3.Connection, vault: Path, rel_path: str) -> list[sqlite3.Row]:
+def get_backlinks(
+    conn: sqlite3.Connection, vault: Path, rel_path: str
+) -> list[sqlite3.Row]:
     rel = _to_rel(vault, rel_path)
     if conn.execute("SELECT 1 FROM notes WHERE path = ?", (rel,)).fetchone() is None:
         raise NoteNotFound(rel)

@@ -3,12 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   buildQuery,
+  createNote,
   getBacklinks,
   getGraph,
   getLocalGraph,
   getNote,
   isNetworkError,
   searchNotes,
+  updateNote,
 } from './client';
 
 function jsonResponse(body: unknown, status = 200) {
@@ -92,6 +94,73 @@ describe('cliente da API', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/search?q=c%2B%2B&tag=dev&limit=10&offset=5',
       expect.anything(),
+    );
+  });
+
+  it('cria nota com POST /notes e envia o payload JSON', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(
+        {
+          path: 'Projetos/Ideia.md',
+          title: 'Ideia',
+          body: '',
+          updated_at: 1,
+          version: 'v1',
+          tags: [],
+          props: {},
+          links: [],
+        },
+        201,
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createNote({ title: 'Ideia', folder: 'Projetos', tags: ['dev'] });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/notes',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ title: 'Ideia', folder: 'Projetos', tags: ['dev'] }),
+      }),
+    );
+  });
+
+  it('atualiza nota com PUT e If-Match normalizado', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        path: 'sub/Nota.md',
+        title: 'Nota',
+        body: 'novo',
+        updated_at: 2,
+        version: 'v2',
+        tags: [],
+        props: {},
+        links: [],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await updateNote(
+      'sub/Nota.md',
+      { title: 'Nota', body: 'novo', tags: [], set: { status: 'feito' }, unset: [] },
+      'v1',
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/notes/sub/Nota.md',
+      expect.objectContaining({
+        method: 'PUT',
+        headers: expect.objectContaining({ 'If-Match': '"v1"' }),
+        body: JSON.stringify({
+          title: 'Nota',
+          body: 'novo',
+          tags: [],
+          set: { status: 'feito' },
+          unset: [],
+        }),
+      }),
     );
   });
 

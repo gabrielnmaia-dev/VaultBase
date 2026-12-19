@@ -17,9 +17,11 @@ import type {
   FilterNode,
   GraphResponse,
   Health,
+  NoteCreate,
   NoteDetail,
   NotePropertiesPatch,
   NoteSummary,
+  NoteUpdate,
   RebuildResponse,
   SearchHit,
   SortRule,
@@ -165,6 +167,29 @@ export function listNotes(params: { tag?: string } = {}): Promise<NoteSummary[]>
 export function getNote(path: string): Promise<NoteDetail> {
   // A codificação por segmento é feita aqui para centralizar a regra.
   return request<NoteDetail>(`/notes/${encodeNotePath(path)}`);
+}
+
+export function createNote(payload: NoteCreate): Promise<NoteDetail> {
+  return request<NoteDetail>('/notes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateNote(
+  path: string,
+  payload: NoteUpdate,
+  ifMatch: string,
+): Promise<NoteDetail> {
+  return request<NoteDetail>(`/notes/${encodeNotePath(path)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'If-Match': `"${ifMatch.replace(/^"|"$/g, '')}"`,
+    },
+    body: JSON.stringify(payload),
+  });
 }
 
 export function getBacklinks(path: string): Promise<Backlink[]> {

@@ -24,6 +24,22 @@ class NoteDetail(BaseModel):
     links: list[str]
 
 
+class NoteCreate(BaseModel):
+    path: str | None = None
+    title: str
+    folder: str | None = None
+    body: str = ""
+    tags: list[str] = Field(default_factory=list)
+
+
+class NoteUpdate(BaseModel):
+    title: str
+    body: str
+    tags: list[str] = Field(default_factory=list)
+    set: dict[str, Any] = Field(default_factory=dict)
+    unset: list[str] = Field(default_factory=list)
+
+
 class NotePropertiesPatch(BaseModel):
     set: dict[str, Any] = Field(default_factory=dict)
     unset: list[str] = Field(default_factory=list)

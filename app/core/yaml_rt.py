@@ -69,13 +69,23 @@ def _split_frontmatter(raw_text: str) -> tuple[str, str, str, bool]:
     return "", raw_text, eol, False
 
 
-def update_frontmatter(
+def _normalize_body(body: str, line_ending: str) -> str:
+    """Normaliza o corpo editado mantendo uma quebra de linha final previsível."""
+    text = body.replace("\r\n", "\n").replace("\r", "\n")
+    if line_ending != "\n":
+        text = text.replace("\n", line_ending)
+    if not text:
+        return ""
+    return text.rstrip("\r\n") + line_ending
+
+
+def _render_note(
     raw_text: str,
     updates: Mapping[str, Any],
-    unset: Iterable[str] = (),
+    unset: Iterable[str],
+    body_override: str | None,
 ) -> str:
-    """Atualiza o frontmatter YAML preservando comentários, ordem e corpo."""
-    yaml_text, body, eol, had_frontmatter = _split_frontmatter(raw_text)
+    yaml_text, existing_body, eol, had_frontmatter = _split_frontmatter(raw_text)
     yaml = _make_yaml()
 
     if yaml_text.strip():
@@ -90,6 +100,12 @@ def update_frontmatter(
     for key, value in updates.items():
         data[key] = _prepare_value(value)
 
+    body = (
+        _normalize_body(body_override, eol)
+        if body_override is not None
+        else existing_body
+    )
+
     if not data and not had_frontmatter:
         return body
 
@@ -97,6 +113,26 @@ def update_frontmatter(
     if dumped:
         return f"---{eol}{dumped}{eol}---{eol}{body}"
     return f"---{eol}---{eol}{body}"
+
+
+def update_frontmatter(
+    raw_text: str,
+    updates: Mapping[str, Any],
+    unset: Iterable[str] = (),
+) -> str:
+    """Atualiza o frontmatter YAML preservando comentários, ordem e corpo."""
+    return _render_note(raw_text, updates, unset, body_override=None)
+
+
+def update_note_content(
+    raw_text: str,
+    updates: Mapping[str, Any],
+    unset: Iterable[str] = (),
+    *,
+    body: str,
+) -> str:
+    """Atualiza frontmatter e corpo juntos, preservando comentários e ordem."""
+    return _render_note(raw_text, updates, unset, body_override=body)
 
 
 def load_yaml_roundtrip(raw_text: str) -> Any:

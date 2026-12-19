@@ -1,6 +1,13 @@
 from fastapi import APIRouter, Header, HTTPException, Response
 
-from app.api.schemas import Backlink, NoteDetail, NotePropertiesPatch, NoteSummary
+from app.api.schemas import (
+    Backlink,
+    NoteCreate,
+    NoteDetail,
+    NotePropertiesPatch,
+    NoteSummary,
+    NoteUpdate,
+)
 from app.core.vault import UnsafePathError
 from app.deps import DbConn, VaultPath
 from app.services import notes
@@ -11,6 +18,33 @@ router = APIRouter(prefix="/notes", tags=["notes"])
 @router.get("", response_model=list[NoteSummary])
 def list_notes(conn: DbConn, tag: str | None = None) -> list[dict]:
     return [dict(row) for row in notes.list_notes(conn, tag)]
+
+
+@router.post("", response_model=NoteDetail, status_code=201)
+def create_note(
+    payload: NoteCreate,
+    response: Response,
+    conn: DbConn,
+    vault: VaultPath,
+) -> dict:
+    try:
+        detail = notes.create_note(
+            conn,
+            vault,
+            title=payload.title,
+            body=payload.body,
+            tags=payload.tags,
+            rel_path=payload.path,
+            folder=payload.folder,
+        )
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except notes.InvalidNote as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except notes.NoteAlreadyExists as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    response.headers["ETag"] = f'"{detail["version"]}"'
+    return detail
 
 
 # Declarados antes de /{path:path} para o parâmetro coringa não engolir subrotas.
@@ -33,6 +67,41 @@ def patch_note_properties(
             if_match=if_match,
         )
     except UnsafePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except notes.NoteNotFound as exc:
+        raise HTTPException(status_code=404, detail="nota não encontrada") from exc
+    except notes.PreconditionRequired as exc:
+        raise HTTPException(status_code=428, detail=str(exc)) from exc
+    except notes.VersionConflict as exc:
+        raise HTTPException(status_code=412, detail=str(exc)) from exc
+    response.headers["ETag"] = f'"{detail["version"]}"'
+    return detail
+
+
+@router.put("/{path:path}", response_model=NoteDetail)
+def update_note(
+    path: str,
+    payload: NoteUpdate,
+    response: Response,
+    conn: DbConn,
+    vault: VaultPath,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+) -> dict:
+    try:
+        detail = notes.update_note(
+            conn,
+            vault,
+            path,
+            title=payload.title,
+            body=payload.body,
+            tags=payload.tags,
+            set_props=payload.set,
+            unset_props=payload.unset,
+            if_match=if_match,
+        )
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except notes.InvalidNote as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except notes.NoteNotFound as exc:
         raise HTTPException(status_code=404, detail="nota não encontrada") from exc
