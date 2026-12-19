@@ -31,8 +31,10 @@ export function AppShell({ route, title, subtitle, children }: AppShellProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const hasContextPanel = route.name === 'note';
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-has-panel={hasContextPanel}>
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} route={route} />
       {sidebarOpen ? (
         <div
@@ -53,7 +55,7 @@ export function AppShell({ route, title, subtitle, children }: AppShellProps) {
           {children}
         </main>
       </div>
-      <RightPanel route={route} />
+      {hasContextPanel ? <RightPanel route={route} /> : null}
       {paletteOpen ? <CommandPalette open onOpenChange={setPaletteOpen} /> : null}
     </div>
   );

@@ -29,12 +29,17 @@ describe('App', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: 'Início' })).toBeInTheDocument();
+    // Marca no cabecalho da barra lateral e no estado inicial.
+    expect(screen.getAllByRole('img', { name: 'VaultBase' })).toHaveLength(2);
     expect(
       screen.getByRole('complementary', { name: 'Barra lateral' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('complementary', { name: 'Painel da nota' }),
-    ).toBeInTheDocument();
+      screen.queryByRole('complementary', { name: 'Painel da nota' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Nova nota' }).length).toBeGreaterThan(
+      0,
+    );
     expect(document.documentElement.dataset.theme).toMatch(/dark|light/);
   });
 });

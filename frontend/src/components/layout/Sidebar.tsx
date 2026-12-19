@@ -8,18 +8,26 @@ import {
   notesQueryOptions,
   tagsQueryOptions,
 } from '../../api/queryKeys';
-import { navigateToDatabase, navigateToNote } from '../../app/router';
+import {
+  navigateHome,
+  navigateToDatabase,
+  navigateToGraph,
+  navigateToNote,
+} from '../../app/router';
 import type { Route } from '../../app/router';
+import { BrandLogo } from '../../components/BrandLogo';
 import {
   CloseIcon,
   DatabaseIcon,
-  NoteIcon,
+  GraphIcon,
+  HomeIcon,
   PlusIcon,
   RefreshIcon,
   WarningIcon,
 } from '../../components/icons';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { CreateDatabaseDialog } from '../../features/databases/CreateDatabaseDialog';
+import { CreateNoteButton } from '../../features/notes/CreateNoteButton';
 
 interface SidebarProps {
   open: boolean;
@@ -67,12 +75,7 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
   return (
     <aside className="sidebar" data-open={open} aria-label="Barra lateral">
       <div className="flex h-12 items-center justify-between gap-2 border-b border-border px-3">
-        <div className="flex items-center gap-2 text-sm font-semibold tracking-tight text-fg">
-          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
-            <NoteIcon className="text-[15px]" />
-          </span>
-          VaultBase
-        </div>
+        <BrandLogo />
         <div className="flex items-center gap-1">
           <ThemeToggle className="min-[901px]:hidden" />
           <button
@@ -86,13 +89,55 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
         </div>
       </div>
 
+      <nav
+        aria-label="Navegação principal"
+        className="grid grid-cols-2 gap-1.5 border-b border-border p-3"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            navigateHome();
+            onClose();
+          }}
+          aria-current={route.name === 'home' ? 'page' : undefined}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${
+            route.name === 'home'
+              ? 'bg-active text-fg'
+              : 'text-muted hover:bg-hover hover:text-fg'
+          }`}
+        >
+          <HomeIcon />
+          Início
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            navigateToGraph(route.name === 'note' ? route.path : undefined);
+            onClose();
+          }}
+          aria-current={route.name === 'graph' ? 'page' : undefined}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${
+            route.name === 'graph'
+              ? 'bg-active text-fg'
+              : 'text-muted hover:bg-hover hover:text-fg'
+          }`}
+        >
+          <GraphIcon />
+          Grafo
+        </button>
+      </nav>
+
+      <div className="border-b border-border p-3">
+        <CreateNoteButton className="w-full" />
+      </div>
+
       <div className="space-y-2 border-b border-border p-3">
         <div>
           <label
             htmlFor="sidebar-tag-filter"
             className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-subtle"
           >
-            Filtrar por tag
+            Filtrar notas por tag
           </label>
           <select
             id="sidebar-tag-filter"
@@ -113,12 +158,12 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
           type="button"
           onClick={onRebuild}
           disabled={rebuild.isPending}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-fg transition-colors hover:border-border-strong hover:bg-hover disabled:opacity-60"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-hover hover:text-fg disabled:opacity-60"
         >
           <RefreshIcon
             className={`text-[15px] ${rebuild.isPending ? 'animate-spin' : ''}`}
           />
-          {rebuild.isPending ? 'Reindexando…' : 'Reindexar'}
+          {rebuild.isPending ? 'Reindexando…' : 'Reindexar vault'}
         </button>
 
         {rebuildMessage ? (
@@ -143,9 +188,10 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
             type="button"
             aria-label="Criar database"
             onClick={() => setCreateDbOpen(true)}
-            className="inline-flex h-5 w-5 items-center justify-center rounded text-muted hover:bg-hover hover:text-fg"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted hover:bg-hover hover:text-fg"
           >
             <PlusIcon className="text-[13px]" />
+            Nova
           </button>
         </div>
 
@@ -169,9 +215,7 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
                     }`}
                   >
                     <DatabaseIcon className="shrink-0 text-[13px] text-subtle" />
-                    <span className="min-w-0 flex-1 truncate font-medium">
-                      {db.name}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate font-medium">{db.name}</span>
                     {db.has_errors ? (
                       <WarningIcon
                         className="shrink-0 text-[13px] text-danger"
@@ -230,7 +274,7 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
             <p className="px-1 py-2 text-xs text-muted">
               {tag
                 ? `Nenhuma nota com a tag “${tag}”.`
-                : 'Nenhuma nota indexada. Use “Reindexar” para ler a vault.'}
+                : 'Nenhuma nota ainda. Crie uma em “Nova nota” ou reindexe a vault.'}
             </p>
           ) : (
             <ul className="space-y-0.5" aria-label="Lista de notas">
@@ -266,9 +310,7 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
         </div>
       </div>
 
-      {createDbOpen ? (
-        <CreateDatabaseDialog open onOpenChange={setCreateDbOpen} />
-      ) : null}
+      {createDbOpen ? <CreateDatabaseDialog open onOpenChange={setCreateDbOpen} /> : null}
     </aside>
   );
 }

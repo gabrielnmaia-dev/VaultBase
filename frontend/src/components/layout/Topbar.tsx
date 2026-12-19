@@ -2,6 +2,7 @@ import { navigateToGraph } from '../../app/router';
 import type { Route } from '../../app/router';
 import { GraphIcon, MenuIcon, SearchIcon, WarningIcon } from '../../components/icons';
 import { ThemeToggle } from '../../components/ThemeToggle';
+import { CreateNoteButton } from '../../features/notes/CreateNoteButton';
 
 interface TopbarProps {
   route: Route;
@@ -36,6 +37,7 @@ export function Topbar({
         </div>
         {subtitle ? <p className="truncate text-[11px] text-subtle">{subtitle}</p> : null}
       </div>
+      <CreateNoteButton />
       <button
         type="button"
         onClick={onOpenSearch}
@@ -45,7 +47,7 @@ export function Topbar({
       >
         <SearchIcon className="text-[15px]" />
         <span className="hidden sm:inline">Buscar</span>
-        <kbd className="hidden rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-subtle min-[901px]:inline">
+        <kbd className="hidden rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-subtle min-[1101px]:inline">
           Ctrl K
         </kbd>
       </button>
@@ -54,13 +56,14 @@ export function Topbar({
         onClick={() => navigateToGraph(route.name === 'note' ? route.path : undefined)}
         aria-label="Abrir grafo global"
         title="Grafo global"
-        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-hover hover:text-fg ${
+        className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors hover:bg-hover hover:text-fg ${
           graphActive ? 'bg-active text-accent' : 'text-muted'
         }`}
       >
         <GraphIcon className="text-[17px]" />
+        <span className="hidden lg:inline">Grafo</span>
       </button>
-      <ThemeToggle className="max-[900px]:hidden" />
+      <ThemeToggle />
     </header>
   );
 }
