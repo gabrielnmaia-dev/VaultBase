@@ -237,8 +237,12 @@ não editar à mão.
 
 Editor completo de corpo de notas (Fase 2 completa), fórmulas, rollups, views
 galeria/timeline, compatibilidade com Obsidian Bases, sincronização, auto-update,
-assinatura/notarização de código, macOS, bandeja, atalhos globais, mobile,
-i18n, analytics e agentes/MCP. O design deve evitar impedir essas fases, mas não
-implementá-las. Windows entra no escopo com geração de instaladores (AppImage
-e deb no Linux, NSIS .exe no Windows) — sem assinatura, sem auto-update e sem
+assinatura/notarização de código, macOS, Flatpak, Snap, bandeja, atalhos
+globais, mobile, i18n, analytics e agentes/MCP. O design deve evitar impedir
+essas fases, mas não implementá-las. **Empacotamento e releases (AppImage/deb no
+Linux, NSIS .exe no Windows, pacote AUR vaultbase-bin construído a partir do
+.deb, versionamento único e GitHub Release com checksums) entram no escopo.**
+Publicação automática no AUR continua fora (feita manualmente pelo
+mantenedor). Windows entra no escopo com geração de instaladores (AppImage e
+deb no Linux, NSIS .exe no Windows) — sem assinatura, sem auto-update e sem
 suporte a macOS.
