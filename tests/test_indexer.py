@@ -35,7 +35,12 @@ def test_index_note_fills_all_tables(tmp_path):
 
     assert conn.execute("SELECT title FROM notes").fetchone()["title"] == "Minha nota"
     assert [r["tag"] for r in conn.execute("SELECT tag FROM tags ORDER BY tag")] == ["dev", "python"]
-    assert conn.execute("SELECT value FROM props WHERE key = 'status'").fetchone()["value"] == "rascunho"
+    assert (
+        conn.execute(
+            "SELECT value_text FROM props WHERE key = 'status'"
+        ).fetchone()["value_text"]
+        == "rascunho"
+    )
     backlinks = conn.execute("SELECT source_path FROM links WHERE target = 'Obsidian'").fetchall()
     assert [r["source_path"] for r in backlinks] == ["nota.md"]
 
@@ -58,10 +63,17 @@ def test_props_are_serialized_as_text(tmp_path):
 
     index_note(conn, vault, note)
 
-    props = {row["key"]: row["value"] for row in conn.execute("SELECT key, value FROM props")}
-    assert json.loads(props["lista"]) == ["a", "b"]
-    assert json.loads(props["mapa"]) == {"x": 1}
-    assert props["data"] == "2024-01-02"
+    props = {
+        row["key"]: row
+        for row in conn.execute(
+            "SELECT key, value_json, value_text, value_type, value_date FROM props"
+        )
+    }
+    assert json.loads(props["lista"]["value_json"]) == ["a", "b"]
+    assert props["lista"]["value_type"] == "list"
+    assert json.loads(props["mapa"]["value_json"]) == {"x": 1}
+    assert props["data"]["value_type"] == "date"
+    assert props["data"]["value_date"] == "2024-01-02"
     assert "tags" not in props
 
 
@@ -155,7 +167,12 @@ def test_edited_note_does_not_duplicate(tmp_path):
 
     assert conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 1
     assert [r["tag"] for r in conn.execute("SELECT tag FROM tags")] == ["nova"]
-    assert conn.execute("SELECT value FROM props WHERE key = 'prop'").fetchone()["value"] == "2"
+    assert (
+        conn.execute("SELECT value_num FROM props WHERE key = 'prop'").fetchone()[
+            "value_num"
+        ]
+        == 2.0
+    )
     assert [r["target"] for r in conn.execute("SELECT target FROM links")] == ["Novo"]
 
 

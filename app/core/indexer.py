@@ -1,10 +1,9 @@
-import json
 import logging
 import sqlite3
-from datetime import date, datetime
 from pathlib import Path
 
 from app.core.parser import ParseError, parse_note
+from app.core.props import extract_indexed_prop
 
 logger = logging.getLogger(__name__)
 
@@ -16,15 +15,6 @@ def _rel_path(vault: Path, path: str | Path) -> tuple[Path, str]:
         file = vault / file
     file = file.resolve()
     return file, file.relative_to(vault).as_posix()
-
-
-def _serialize_prop(value: object) -> str:
-    # sqlite3 só aceita tipos nativos; listas/dicts/datas viram texto estável.
-    if isinstance(value, str):
-        return value
-    if isinstance(value, (date, datetime)):
-        return value.isoformat()
-    return json.dumps(value, ensure_ascii=False, default=str)
 
 
 def _is_hidden(rel_path: str) -> bool:
@@ -69,13 +59,29 @@ def index_note(conn: sqlite3.Connection, vault: str | Path, path: str | Path) ->
             "INSERT OR IGNORE INTO tags (note_path, tag) VALUES (?, ?)",
             [(rel, tag) for tag in parsed["tags"]],
         )
+        prop_rows = []
+        for key, value in parsed["meta"].items():
+            if key in {"tags", "title"}:
+                continue
+            cols = extract_indexed_prop(value)
+            prop_rows.append(
+                (
+                    rel,
+                    str(key),
+                    cols["value_json"],
+                    cols["value_type"],
+                    cols["value_text"],
+                    cols["value_num"],
+                    cols["value_date"],
+                )
+            )
         conn.executemany(
-            "INSERT OR REPLACE INTO props (note_path, key, value) VALUES (?, ?, ?)",
-            [
-                (rel, str(key), _serialize_prop(value))
-                for key, value in parsed["meta"].items()
-                if key not in {"tags", "title"}
-            ],
+            """
+            INSERT OR REPLACE INTO props
+                (note_path, key, value_json, value_type, value_text, value_num, value_date)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            prop_rows,
         )
         conn.executemany(
             "INSERT OR IGNORE INTO links (source_path, target) VALUES (?, ?)",

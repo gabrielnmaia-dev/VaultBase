@@ -5,6 +5,7 @@ from typing import Any
 
 from app.core.graph import resolve_links
 from app.core.indexer import index_note
+from app.core.props import format_prop_for_note_detail
 from app.core.vault import (
     atomic_write_text,
     compute_version,
@@ -72,9 +73,10 @@ def get_note(conn: sqlite3.Connection, vault: Path, rel_path: str) -> dict:
         )
     ]
     props = {
-        item["key"]: item["value"]
+        item["key"]: format_prop_for_note_detail(item["value_json"], item["value_text"])
         for item in conn.execute(
-            "SELECT key, value FROM props WHERE note_path = ? ORDER BY key", (rel,)
+            "SELECT key, value_json, value_text FROM props WHERE note_path = ? ORDER BY key",
+            (rel,),
         )
     }
     links = [

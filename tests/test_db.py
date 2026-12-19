@@ -51,13 +51,35 @@ def fts_count(conn, term):
 def test_schema_version_and_fts_table(tmp_path):
     conn = make_conn(tmp_path)
 
-    assert SCHEMA_VERSION == 2
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert SCHEMA_VERSION == 3
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
     tables = {
         row["name"]
         for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
     assert "notes_fts" in tables
+    assert "databases" in tables
+
+    props_cols = {
+        row["name"] for row in conn.execute("PRAGMA table_info(props)").fetchall()
+    }
+    assert {
+        "note_path",
+        "key",
+        "value_json",
+        "value_type",
+        "value_text",
+        "value_num",
+        "value_date",
+    }.issubset(props_cols)
+
+    indexes = {
+        row["name"]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")
+    }
+    assert "idx_props_key_text" in indexes
+    assert "idx_props_key_num" in indexes
+    assert "idx_props_key_date" in indexes
 
 
 def test_insert_populates_fts(tmp_path):

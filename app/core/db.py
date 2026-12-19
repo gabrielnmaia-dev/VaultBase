@@ -4,9 +4,10 @@ from pathlib import Path
 # Versão do schema do índice. O SQLite é descartável: quando a versão muda,
 # recriamos as tabelas em vez de fazer ALTER TABLE parcial.
 # v2: tabela virtual notes_fts + triggers na notes.
+# v3: tabela props tipada (value_json/type/text/num/date) + tabela databases.
 # Nunca rodar VACUUM neste banco: o índice é descartável e reconstruído a partir
 # da vault; VACUUM bloqueia o banco e reescreve o arquivo inteiro.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS notes (
@@ -26,7 +27,11 @@ CREATE TABLE IF NOT EXISTS tags (
 CREATE TABLE IF NOT EXISTS props (
     note_path TEXT NOT NULL REFERENCES notes(path) ON DELETE CASCADE,
     key TEXT NOT NULL,
-    value TEXT,
+    value_json TEXT,
+    value_type TEXT NOT NULL,
+    value_text TEXT,
+    value_num REAL,
+    value_date TEXT,
     PRIMARY KEY (note_path, key)
 );
 
@@ -36,8 +41,18 @@ CREATE TABLE IF NOT EXISTS links (
     PRIMARY KEY (source_path, target)
 );
 
+CREATE TABLE IF NOT EXISTS databases (
+    path TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    definition_json TEXT,
+    errors_json TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_tags_tag ON tags(tag);
-CREATE INDEX IF NOT EXISTS idx_props_key_value ON props(key, value);
+CREATE INDEX IF NOT EXISTS idx_props_key_text ON props(key, value_text);
+CREATE INDEX IF NOT EXISTS idx_props_key_num ON props(key, value_num);
+CREATE INDEX IF NOT EXISTS idx_props_key_date ON props(key, value_date);
 CREATE INDEX IF NOT EXISTS idx_links_target_nocase ON links(target COLLATE NOCASE);
 
 -- Índice full-text independente (guarda o próprio conteúdo, não é external
@@ -99,6 +114,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
             DROP TRIGGER IF EXISTS notes_ad;
             DROP TRIGGER IF EXISTS notes_ai;
             DROP TABLE IF EXISTS notes_fts;
+            DROP TABLE IF EXISTS databases;
             DROP TABLE IF EXISTS links;
             DROP TABLE IF EXISTS props;
             DROP TABLE IF EXISTS tags;
