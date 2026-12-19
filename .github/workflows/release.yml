@@ -3,8 +3,12 @@ name: Release — instaladores AppImage / deb / NSIS
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - 'packaging/aur/**'
   release:
     types: [created]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -321,6 +325,18 @@ jobs:
           TAG="${TAG#v}"
           echo "version=$TAG" >> $GITHUB_OUTPUT
 
+      - name: Verificar se o .deb da tag existe no GitHub
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          DEB_URL="https://github.com/gabrielnmaia-dev/VaultBase/releases/download/v${VERSION}/vaultbase-${VERSION}-amd64.deb"
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "${DEB_URL}")
+          if [ "${HTTP_CODE}" != "200" ]; then
+            echo "ERRO: .deb da tag v${VERSION} nao encontrado (HTTP ${HTTP_CODE})" >&2
+            echo "Verifique se a release v${VERSION} foi publicada com o artefato vaultbase-${VERSION}-amd64.deb." >&2
+            exit 1
+          fi
+          echo "OK: .deb da tag v${VERSION} encontrado."
+
       - name: Instalar dependencias do container
         run: |
           pacman -Syu --noconfirm
@@ -448,4 +464,150 @@ jobs:
           pacman -S --noconfirm --needed xorg-server-xvfb
           timeout 10 xvfb-run /usr/bin/vaultbase || true
           echo "Teste grafico opcional concluido (pode falhar sem drivers de video)."
+
+  aur-lint:
+    name: Lint do PKGBUILD do AUR
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'push' ||
+      github.event_name == 'pull_request'
+    runs-on: ubuntu-22.04
+    container: archlinux:latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout do repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Instalar dependencias do container
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm base-devel namcap git
+
+      - name: Criar usuario comum (makepkg nao roda como root)
+        run: |
+          useradd -m -G wheel builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
+
+      - name: Copiar PKGBUILD para o usuario builder
+        run: |
+          cp -r packaging/aur/vaultbase-bin /home/builder/vaultbase-bin
+          chown -R builder:builder /home/builder/vaultbase-bin
+
+      - name: 1. Sintaxe do PKGBUILD (bash -n)
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            bash -n PKGBUILD
+            echo "OK: sintaxe do PKGBUILD valida"
+          '
+
+      - name: 2. namcap no PKGBUILD (erros falham; avisos documentados sao ignorados)
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            set +e
+            OUTPUT=$(namcap PKGBUILD 2>&1)
+            RC=$?
+            echo "$OUTPUT"
+            # Excecoes documentadas (avisos aceitaveis):
+            # - "PKGBUILD ... is not a valid PKGBUILD" -> nao acontece se bash -n passou
+            # - Referencia a licenca CHANGEME -> tratada na checagem 5
+            if echo "$OUTPUT" | grep -qiE "error|WARNING:.*not found|dependency.*not found"; then
+              echo "ERRO: namcap encontrou problemas no PKGBUILD:" >&2
+              echo "$OUTPUT" >&2
+              exit 1
+            fi
+            if [ $RC -ne 0 ]; then
+              echo "ERRO: namcap saiu com codigo $RC" >&2
+              exit 1
+            fi
+            echo "OK: namcap aprovou o PKGBUILD"
+          '
+
+      - name: 3. Regenerar .SRCINFO e verificar diferenca
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            makepkg --printsrcinfo > .SRCINFO.new
+            if ! diff -q .SRCINFO .SRCINFO.new >/dev/null 2>&1; then
+              echo "ERRO: .SRCINFO esta desatualizado em relacao ao PKGBUILD." >&2
+              echo "Rode: makepkg --printsrcinfo > .SRCINFO" >&2
+              echo "--- diff ---" >&2
+              diff .SRCINFO .SRCINFO.new >&2 || true
+              rm -f .SRCINFO.new
+              exit 1
+            fi
+            rm -f .SRCINFO.new
+            echo "OK: .SRCINFO esta sincronizado com o PKGBUILD"
+          '
+
+      - name: 4. Resolver todas as dependencias (depends + makedepends)
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            # Extrai depends e makedepends do .SRCINFO (sem operadores de versao)
+            DEPS=$(grep -E "^(depends|makedepends) = " .SRCINFO | sed -E "s/^[^=]+ = //" | tr -d "[]" | tr " " "\n" | grep -v "^$" | sed -E "s/[<>=].*//")
+            if [ -z "$DEPS" ]; then
+              echo "AVISO: nenhuma dependencia encontrada no .SRCINFO"
+            fi
+            FALHOU=0
+            for dep in $DEPS; do
+              echo "Verificando dependencia: $dep"
+              if ! pacman -Sp "$dep" >/dev/null 2>&1; then
+                echo "ERRO: dependencia nao encontrada nos repositorios Arch: $dep" >&2
+                FALHOU=1
+              fi
+            done
+            if [ $FALHOU -ne 0 ]; then
+              echo "ERRO: uma ou mais dependencias nao resolvem. Corrija o PKGBUILD." >&2
+              exit 1
+            fi
+            echo "OK: todas as dependencias resolvem nos repositorios Arch"
+          '
+
+      - name: 5. Conferir que pkgver bate com a versao do projeto
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            PKGVER=$(grep "^pkgver=" PKGBUILD | cut -d= -f2)
+            echo "pkgver no PKGBUILD: $PKGVER"
+            # Versao do projeto vem do app/__version__.py (via check_versions)
+            PROJ_VER=$(python3 -c "import sys; sys.path.insert(0, '/home/builder/../..'); from app import __version__; print(__version__)" 2>/dev/null || true)
+            if [ -z "$PROJ_VER" ]; then
+              # Fallback: ler direto do arquivo
+              PROJ_VER=$(grep "^__version__=" /home/builder/../../app/__version__.py 2>/dev/null | cut -d= -f2 | tr -d '"' || true)
+            fi
+            echo "versao do projeto: $PROJ_VER"
+            if [ "$PKGVER" != "$PROJ_VER" ]; then
+              echo "ERRO: pkgver ($PKGVER) difere da versao do projeto ($PROJ_VER)" >&2
+              echo "Execute: python scripts/bump_version.py $PROJ_VER" >&2
+              exit 1
+            fi
+            echo "OK: pkgver bate com a versao do projeto"
+          '
+
+      - name: 6. Aviso se sha256sums for SKIP ou license for CHANGEME
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            AVISO=0
+            if grep -q "sha256sums=('"'"'SKIP'"'"')" PKGBUILD; then
+              echo "AVISO: sha256sums ainda e SKIP. Atualize com scripts/update_pkgbuild.sh." >&2
+              AVISO=1
+            fi
+            if grep -q "license=('"'"'CHANGEME'"'"')" PKGBUILD; then
+              echo "AVISO: license ainda e CHANGEME. Defina a licenca antes de publicar no AUR." >&2
+              AVISO=1
+            fi
+            if [ $AVISO -eq 1 ]; then
+              echo "AVISO: existem pendencias no PKGBUILD (veja acima)." >&2
+            else
+              echo "OK: sha256sums e license estao definidos."
+            fi
+          '
 

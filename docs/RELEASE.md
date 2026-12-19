@@ -16,6 +16,37 @@ VaultBase:
 Ficam **fora de escopo**: assinatura de código, auto-update, macOS, Flatpak,
 Snap e publicação automática no AUR.
 
+## Jobs de validação do pacote AUR
+
+Dois jobs do CI validam o pacote AUR em níveis diferentes:
+
+### `aur-lint` (roda em todo push/PR que altere `packaging/aur/**`)
+
+Valida o PKGBUILD **sem precisar de uma release publicada**:
+
+1. `bash -n PKGBUILD` — sintaxe do PKGBUILD.
+2. `namcap PKGBUILD` — erros falham o job; avisos documentados são ignorados.
+3. `.SRCINFO` sincronizado — regenera com `makepkg --printsrcinfo` e falha se houver diferença (`git diff --exit-code`).
+4. Todas as dependências resolvem — `depends` e `makedepends` do `.SRCINFO` (sem operadores de versão) são verificadas com `pacman -Sp`; qualquer "alvo não encontrado" falha o job. `optdepends` não entra nessa checagem.
+5. `pkgver` bate com a versão do projeto — compara com `scripts/check_versions.py`.
+6. Avisos — `sha256sums` ainda `SKIP` ou `license` ainda `CHANGEME` geram warning.
+
+### `arch-package-test` (roda apenas após uma release publicada)
+
+Valida o pacote **contra a release publicada** no GitHub:
+
+1. Verifica se o `.deb` da tag existe (falha com mensagem clara se não existir).
+2. Constrói com `makepkg -s --noconfirm` no container Arch.
+3. `namcap` no PKGBUILD e no pacote `.pkg.tar.zst`.
+4. Instala com `pacman -U`.
+5. Verifica `ldd` do binário principal e do sidecar (sem bibliotecas "not found").
+6. Confere arquivos instalados nos caminhos esperados.
+7. Testa o sidecar (`/health` com/sem token, `/version`).
+8. Teste de escrita básica em vault temporária.
+9. Teste gráfico opcional com `xvfb-run` (`continue-on-error`).
+
+Em resumo: `aur-lint` captura problemas de PKGBUILD antes de qualquer release; `arch-package-test` valida o pacote final já publicado.
+
 ---
 
 ## Fluxo de release (passo a passo)
