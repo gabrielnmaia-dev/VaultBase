@@ -1,0 +1,19 @@
+pkgbase = vaultbase-bin
+	pkgdesc = Aplicativo desktop local para notas Markdown (AppImage/deb/NSIS empacotado para Arch)
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/gabrielnmaia-dev/VaultBase
+	arch = x86_64
+	license = CHANGEME
+	depends = gtk3
+	depends = webkit2gtk
+	depends = libsecret
+	depends = openssl
+	optdepends = fuse2: necessario para executar o AppImage (alternativa ao .deb)
+	provides = vaultbase
+	conflicts = vaultbase
+	noextract = vaultbase-0.1.0-amd64.deb
+	source = vaultbase-0.1.0-amd64.deb::https://github.com/gabrielnmaia-dev/VaultBase/releases/download/v0.1.0/vaultbase-0.1.0-amd64.deb
+	sha256sums = CHANGEME
+
+pkgname = vaultbase-bin
