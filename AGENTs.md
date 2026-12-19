@@ -209,7 +209,10 @@ As fases 1, 1.5 e o desktop Tauri 2 + sidecar estão concluídos. Como a Fase 2
 **Fora de escopo agora (não implementar):** editor completo de corpo de notas
 (Fase 2 completa), fórmulas, rollups, views galeria/timeline, compatibilidade
 com Obsidian Bases, sincronização, embeddings/RAG, agentes, servidor MCP,
-auto-update, assinatura/notarização, Windows, bandeja, atalhos globais e mobile.
+auto-update, assinatura/notarização de código, macOS, bandeja, atalhos
+globais e mobile. Windows entra no escopo com geração de instaladores (AppImage
+e deb no Linux, NSIS .exe no Windows) — sem assinatura, sem auto-update e sem
+suporte a macOS.
 
 ### Referência: escopo concluído — desktop com Tauri e sidecar
 

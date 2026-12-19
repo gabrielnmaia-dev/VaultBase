@@ -237,6 +237,8 @@ não editar à mão.
 
 Editor completo de corpo de notas (Fase 2 completa), fórmulas, rollups, views
 galeria/timeline, compatibilidade com Obsidian Bases, sincronização, auto-update,
-assinatura/notarização, Windows, bandeja, atalhos globais, mobile, i18n,
-analytics e agentes/MCP. O design deve evitar impedir essas fases, mas não
-implementá-las.
+assinatura/notarização de código, macOS, bandeja, atalhos globais, mobile,
+i18n, analytics e agentes/MCP. O design deve evitar impedir essas fases, mas não
+implementá-las. Windows entra no escopo com geração de instaladores (AppImage
+e deb no Linux, NSIS .exe no Windows) — sem assinatura, sem auto-update e sem
+suporte a macOS.
