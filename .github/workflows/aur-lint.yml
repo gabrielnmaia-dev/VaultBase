@@ -199,21 +199,18 @@ jobs:
 
       - name: 5. Conferir que pkgver bate com a versao do projeto
         run: |
-          sudo -u builder bash -c '
-            cd /home/builder/vaultbase-bin
-            # Remove comentario apos o valor (ex.: "0.1.0  # comentario")
-            PKGVER=$(grep "^pkgver=" PKGBUILD | cut -d= -f2 | awk "{print \$1}")
-            echo "pkgver no PKGBUILD: $PKGVER"
-            # Versao do projeto vem do app/__version__.py (via check_versions.py)
-            PROJ_VER=$(grep "^__version__ = " "$GITHUB_WORKSPACE/app/__version__.py" 2>/dev/null | cut -d"\"" -f2 || true)
-            echo "versao do projeto: $PROJ_VER"
-            if [ "$PKGVER" != "$PROJ_VER" ]; then
-              echo "ERRO: pkgver ($PKGVER) difere da versao do projeto ($PROJ_VER)" >&2
-              echo "Execute: python scripts/bump_version.py $PROJ_VER" >&2
-              exit 1
-            fi
-            echo "OK: pkgver bate com a versao do projeto"
-          '
+          # Remove comentario apos o valor (ex.: "0.1.0  # comentario")
+          PKGVER=$(sudo -u builder bash -c 'cd /home/builder/vaultbase-bin && grep "^pkgver=" PKGBUILD | cut -d= -f2 | awk "{print \$1}"')
+          echo "pkgver no PKGBUILD: ${PKGVER}"
+          # Versao do projeto vem do app/__version__.py (via check_versions.py)
+          PROJ_VER=$(grep '^__version__ = ' "${GITHUB_WORKSPACE}/app/__version__.py" | cut -d'"' -f2)
+          echo "versao do projeto: ${PROJ_VER}"
+          if [ "${PKGVER}" != "${PROJ_VER}" ]; then
+            echo "ERRO: pkgver (${PKGVER}) difere da versao do projeto (${PROJ_VER})" >&2
+            echo "Execute: python scripts/bump_version.py ${PROJ_VER}" >&2
+            exit 1
+          fi
+          echo "OK: pkgver bate com a versao do projeto"
 
       - name: Resumo do passo 5 em caso de falha
         if: failure()
