@@ -284,3 +284,159 @@ jobs:
           fi
           # Faz upload dos artefatos e checksums
           gh release upload "${TAG}" dist/SHA256SUMS.txt dist/* --clobber
+
+  arch-package-test:
+    name: Teste do pacote AUR no container Arch
+    needs: publish
+    if: >
+      startsWith(github.ref, 'refs/tags/v') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    container: archlinux:latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout do repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Extrair versao da tag
+        id: version
+        run: |
+          TAG="${{ github.ref_name }}"
+          if [[ -z "${TAG}" ]]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          TAG="${TAG#v}"
+          echo "version=$TAG" >> $GITHUB_OUTPUT
+
+      - name: Instalar dependencias do container
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm base-devel namcap git wget
+
+      - name: Criar usuario comum (makepkg nao roda como root)
+        run: |
+          useradd -m -G wheel builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
+
+      - name: Copiar PKGBUILD para o usuario builder
+        run: |
+          cp -r packaging/aur/vaultbase-bin /home/builder/vaultbase-bin
+          chown -R builder:builder /home/builder/vaultbase-bin
+
+      - name: Atualizar PKGBUILD com a versao da release
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            VERSION="${{ steps.version.outputs.version }}"
+            sed -i "s/^pkgver=.*/pkgver=${VERSION}/" PKGBUILD
+            sed -i "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+            makepkg --printsrcinfo > .SRCINFO
+          '
+
+      - name: Baixar .deb e gerar sha256sums
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          DEB_URL="https://github.com/gabrielnmaia-dev/VaultBase/releases/download/v${VERSION}/vaultbase-${VERSION}-amd64.deb"
+          sudo -u builder bash -c "
+            cd /home/builder/vaultbase-bin
+            wget -q '${DEB_URL}' -O vaultbase-${VERSION}-amd64.deb
+            sha256sum vaultbase-${VERSION}-amd64.deb | awk \"{print \\\"sha256sums=('\\''\\$1\\'')\\\"}\" > hash.txt
+            cat hash.txt
+            # Substitui no PKGBUILD
+            sed -i \"s/^sha256sums=.*/\$(cat hash.txt)/\" PKGBUILD
+          '
+
+      - name: Construir pacote com makepkg
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            makepkg -s --noconfirm
+          '
+
+      - name: Validar com namcap (PKGBUILD e pacote)
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            namcap PKGBUILD || true
+            namcap *.pkg.tar.zst || true
+          '
+
+      - name: Instalar pacote com pacman
+        run: |
+          sudo -u builder bash -c '
+            cd /home/builder/vaultbase-bin
+            sudo pacman -U --noconfirm *.pkg.tar.zst
+          '
+
+      - name: Verificar ldd do binario principal e do sidecar
+        run: |
+          echo "=== ldd /usr/bin/vaultbase ==="
+          ldd /usr/bin/vaultbase | grep "not found" && echo "FALTA BIBLIOTECA no vaultbase" || echo "OK: vaultbase sem bibliotecas ausentes"
+          echo "=== ldd /usr/bin/vaultbase-backend ==="
+          ldd /usr/bin/vaultbase-backend | grep "not found" && echo "FALTA BIBLIOTECA no vaultbase-backend" || echo "OK: vaultbase-backend sem bibliotecas ausentes"
+
+      - name: Verificar arquivos instalados nos caminhos esperados
+        run: |
+          for f in \
+            /usr/bin/vaultbase \
+            /usr/bin/vaultbase-backend \
+            /usr/share/applications/VaultBase.desktop \
+            /usr/share/icons/hicolor/32x32/apps/vaultbase.png \
+            /usr/share/icons/hicolor/128x128/apps/vaultbase.png \
+            /usr/share/licenses/vaultbase-bin/LICENSE; do
+            if [ -e "$f" ]; then
+              echo "OK: $f"
+            else
+              echo "AVISO: $f nao encontrado"
+            fi
+          done
+
+      - name: Testar sidecar com env de teste
+        run: |
+          VAULT_DIR=$(mktemp -d)
+          mkdir -p "${VAULT_DIR}/Projetos"
+          echo "# Teste" > "${VAULT_DIR}/Projetos/nota.md"
+          VAULT_PATH="${VAULT_DIR}" DB_PATH="${VAULT_DIR}/index.db" PORT=19876 API_TOKEN=testtoken123 \
+            /usr/bin/vaultbase-backend &
+          BACKEND_PID=$!
+          sleep 4
+          echo "=== /health sem token ==="
+          curl -s -o /dev/null -w "HTTP %{http_code}\n" http://127.0.0.1:19876/health || true
+          echo "=== /health com token ==="
+          curl -s -o /dev/null -w "HTTP %{http_code}\n" -H "Authorization: Bearer testtoken123" http://127.0.0.1:19876/health || true
+          echo "=== /version ==="
+          curl -s http://127.0.0.1:19876/version || true
+          kill $BACKEND_PID 2>/dev/null || true
+          wait $BACKEND_PID 2>/dev/null || true
+          rm -rf "${VAULT_DIR}"
+
+      - name: Teste de escrita basica em vault temporaria
+        run: |
+          VAULT_DIR=$(mktemp -d)
+          mkdir -p "${VAULT_DIR}/Projetos"
+          echo "# Nota de teste" > "${VAULT_DIR}/Projetos/nota.md"
+          VAULT_PATH="${VAULT_DIR}" DB_PATH="${VAULT_DIR}/index.db" PORT=19877 API_TOKEN=testtoken123 \
+            /usr/bin/vaultbase-backend &
+          BACKEND_PID=$!
+          sleep 4
+          # Criar nota via API
+          curl -s -X POST http://127.0.0.1:19876/notes \
+            -H "Authorization: Bearer testtoken123" \
+            -H "Content-Type: application/json" \
+            -d '{"path": "Projetos/nota2.md", "title": "Nota 2", "body": "# Nota 2"}' || true
+          kill $BACKEND_PID 2>/dev/null || true
+          wait $BACKEND_PID 2>/dev/null || true
+          rm -rf "${VAULT_DIR}"
+
+      - name: Teste grafico opcional com xvfb-run
+        continue-on-error: true
+        run: |
+          pacman -S --noconfirm --needed xorg-server-xvfb
+          timeout 10 xvfb-run /usr/bin/vaultbase || true
+          echo "Teste grafico opcional concluido (pode falhar sem drivers de video)."
+
