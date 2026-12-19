@@ -62,3 +62,62 @@ class GraphResponse(BaseModel):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
     truncated: bool
+
+
+class DatabaseSummary(BaseModel):
+    path: str
+    name: str
+    has_errors: bool
+    errors: list[str]
+    updated_at: float
+    views_count: int
+
+
+class DatabaseDetail(BaseModel):
+    path: str
+    name: str
+    version: str
+    definition: dict[str, Any] | None
+    errors: list[str]
+    updated_at: float
+
+
+class DatabaseCreate(BaseModel):
+    path: str
+    name: str
+    source: dict[str, Any] = Field(default_factory=dict)
+    properties: dict[str, Any] = Field(default_factory=dict)
+    views: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class DatabaseCellValue(BaseModel):
+    value: Any = None
+    type: str
+    valid: bool
+
+
+class DatabaseRow(BaseModel):
+    path: str
+    title: str
+    version: str
+    props: dict[str, DatabaseCellValue]
+
+
+class DatabaseGroup(BaseModel):
+    key: str
+    label: str
+    count: int
+    rows: list[DatabaseRow]
+
+
+class DatabaseRowsResponse(BaseModel):
+    rows: list[DatabaseRow]
+    total: int
+    groups: list[DatabaseGroup] | None = None
+
+
+class DatabaseRowCreate(BaseModel):
+    title: str
+    props: dict[str, Any] = Field(default_factory=dict)
+    template: str | None = None
+    view: str | None = None
