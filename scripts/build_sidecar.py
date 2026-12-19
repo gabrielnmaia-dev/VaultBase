@@ -19,9 +19,20 @@ import sys
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_PYTHON = ROOT_DIR / ".venv" / "bin" / "python"
 OUTPUT_DIR = ROOT_DIR / "frontend" / "src-tauri" / "binaries"
 BUILD_DIR = ROOT_DIR / ".build" / "sidecar"
+
+
+def default_python() -> Path:
+    """Escolhe o Python do projeto: .venv local se existir, senao o atual."""
+    candidates = [
+        ROOT_DIR / ".venv" / "bin" / "python",
+        ROOT_DIR / ".venv" / "Scripts" / "python.exe",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return Path(sys.executable)
 
 # Hidden imports comuns do uvicorn (loops, protocolos, lifespan, logging).
 UVICORN_HIDDEN_IMPORTS = [
@@ -50,7 +61,6 @@ WATCHDOG_HIDDEN_IMPORTS = {
     "Windows": [
         "watchdog.observers.read_directory_changes",
         "watchdog.observers.api",
-        "watchdog.observers.inotify_buffer",
     ],
 }
 
@@ -195,12 +205,15 @@ def main() -> None:
     )
     parser.add_argument(
         "--python",
-        default=str(DEFAULT_PYTHON),
-        help="Caminho do interpretador Python (padrão: .venv/bin/python).",
+        default=None,
+        help=(
+            "Caminho do interpretador Python "
+            "(padrão: .venv local, se existir; senão o Python atual)."
+        ),
     )
     args = parser.parse_args()
 
-    python = Path(args.python)
+    python = Path(args.python) if args.python else default_python()
 
     require_python(python)
     require_pyinstaller(python)

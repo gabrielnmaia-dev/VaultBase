@@ -79,22 +79,27 @@ jobs:
       - name: Resumo do passo 1 em caso de falha
         if: failure()
         run: |
-          sudo -u builder bash -c '
-            cd /home/builder/vaultbase-bin
-            echo "## Falha no passo 1 (bash -n PKGBUILD)" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Ultima linha do passo.log:" >> $GITHUB_STEP_SUMMARY
-            echo '\''```'\'' >> $GITHUB_STEP_SUMMARY
-            tail -80 passo.log >> $GITHUB_STEP_SUMMARY
-            echo '\''```'\'' >> $GITHUB_STEP_SUMMARY
-          '
+          cp /home/builder/vaultbase-bin/passo.log passo.log 2>/dev/null || true
+          {
+            echo "## Falha no passo 1 (bash -n PKGBUILD)"
+            echo ""
+            if [ -f passo.log ]; then
+              echo "Ultimas linhas do passo.log:"
+              echo '```'
+              tail -80 passo.log
+              echo '```'
+            else
+              echo "A falha ocorreu antes de gerar passo.log."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload do log do passo 1 (se falhar)
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.4.0
         with:
           name: log-aur-lint-passo1
-          path: packaging/aur/vaultbase-bin/passo.log
+          path: passo.log
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: 2. namcap no PKGBUILD (erros falham; avisos documentados sao ignorados)
@@ -128,24 +133,21 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "Veja a saida do passo 2 acima." >> $GITHUB_STEP_SUMMARY
 
-      - name: 3. Regenerar .SRCINFO e verificar diferenca (git diff --exit-code)
+      - name: 3. Regenerar .SRCINFO e verificar diferenca
         run: |
           sudo -u builder bash -c '
             cd /home/builder/vaultbase-bin
-            makepkg --printsrcinfo > .SRCINFO.new 2>&1 | tee passo.log; exit ${PIPESTATUS[0]}
-            # Sobrescreve o .SRCINFO com o gerado, para verificar diferenca contra o commitado
-            cp .SRCINFO.new .SRCINFO
-            if ! git diff --exit-code -- .SRCINFO; then
-              echo "ERRO: .SRCINFO esta desatualizado em relacao ao PKGBUILD." >&2
-              echo "Rode: makepkg --printsrcinfo > .SRCINFO" >&2
-              echo "--- diff ---" >&2
-              git diff -- .SRCINFO >&2 || true
-              rm -f .SRCINFO.new
-              exit 1
-            fi
-            rm -f .SRCINFO.new
-            echo "OK: .SRCINFO esta sincronizado com o PKGBUILD"
+            makepkg --printsrcinfo > .SRCINFO.gerado
           '
+          cp /home/builder/vaultbase-bin/.SRCINFO.gerado \
+            packaging/aur/vaultbase-bin/.SRCINFO.gerado
+          if ! diff -u packaging/aur/vaultbase-bin/.SRCINFO \
+            packaging/aur/vaultbase-bin/.SRCINFO.gerado; then
+            echo "ERRO: .SRCINFO esta desatualizado em relacao ao PKGBUILD." >&2
+            echo "Rode: makepkg --printsrcinfo > .SRCINFO" >&2
+            exit 1
+          fi
+          echo "OK: .SRCINFO esta sincronizado com o PKGBUILD"
 
       - name: Resumo do passo 3 em caso de falha
         if: failure()
@@ -159,7 +161,8 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.4.0
         with:
           name: log-aur-lint-passo3
-          path: packaging/aur/vaultbase-bin/passo.log
+          path: packaging/aur/vaultbase-bin/.SRCINFO.gerado
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: 4. Resolver todas as dependencias (depends + makedepends, sem optdepends)

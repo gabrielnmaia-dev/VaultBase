@@ -1,10 +1,10 @@
 pkgbase = vaultbase-bin
-	pkgdesc = Aplicativo desktop local para notas Markdown (AppImage/deb/NSIS empacotado para Arch)
+	pkgdesc = Aplicativo desktop local para notas Markdown
 	pkgver = 0.1.0
 	pkgrel = 1
 	url = https://github.com/gabrielnmaia-dev/VaultBase
 	arch = x86_64
-	license = CHANGEME
+	license = GPL-3.0-only
 	depends = gtk3
 	depends = webkit2gtk-4.1
 	depends = libsecret
@@ -13,7 +13,9 @@ pkgbase = vaultbase-bin
 	provides = vaultbase
 	conflicts = vaultbase
 	noextract = vaultbase-0.1.0-amd64.deb
+	options = !strip
+	options = !debug
 	source = vaultbase-0.1.0-amd64.deb::https://github.com/gabrielnmaia-dev/VaultBase/releases/download/v0.1.0/vaultbase-0.1.0-amd64.deb
-	sha256sums = CHANGEME
+	sha256sums = SKIP
 
 pkgname = vaultbase-bin

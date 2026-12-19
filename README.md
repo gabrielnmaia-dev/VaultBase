@@ -177,38 +177,36 @@ tipadas, embeddings, agentes, MCP, autenticação e UI.
 
 ## Instalação
 
-### Arch Linux (AUR)
+### Arch Linux — pacote nativo (.pkg.tar.zst)
 
-O pacote `vaultbase-bin` está disponível no AUR e é construído a partir do
-`.deb` da release publicada no GitHub:
+O CI compila e empacota o VaultBase nativamente em um container Arch Linux
+(`build-arch`). Baixe o pacote da release e instale com `pacman`:
 
 ```bash
-# Com yay
-yay -S vaultbase-bin
-
-# Com paru
-paru -S vaultbase-bin
+sudo pacman -U vaultbase-bin-<versão>-1-x86_64.pkg.tar.zst
 ```
 
-Ou construa manualmente:
+### Arch Linux — AUR (opcional)
+
+O repositório mantém o `PKGBUILD` em `packaging/aur/vaultbase-bin`
+(construído a partir do `.deb` da release publicada no GitHub). Se o pacote
+for publicado no AUR, use `yay -S vaultbase-bin` ou `paru -S vaultbase-bin`;
+caso contrário, construa localmente:
 
 ```bash
-git clone https://aur.archlinux.org/vaultbase-bin.git
-cd vaultbase-bin
+git clone https://github.com/gabrielnmaia-dev/VaultBase.git
+cd VaultBase/packaging/aur/vaultbase-bin
 makepkg -si
 ```
-
-> **Licença:** o campo `license` do PKGBUILD está com `CHANGEME` até o
-> mantenedor definir a licença (ver `docs/LICENSE_DECISION.md`).
 
 ### Linux — AppImage
 
 1. Baixe o `.AppImage` da [GitHub Release](https://github.com/gabrielnmaia-dev/VaultBase/releases).
-2. Torne executável: `chmod +x VaultBase-<versão>-x86_64.AppImage`.
-3. Execute: `./VaultBase-<versão>-x86_64.AppImage`.
+2. Torne executável: `chmod +x vaultbase-<versão>-amd64.AppImage`.
+3. Execute: `./vaultbase-<versão>-amd64.AppImage`.
 
 > **FUSE 2:** o AppImage requer `fuse2`/`libfuse2`. Se o sistema tiver apenas
-> FUSE 3, use o `.deb` como alternativa.
+> FUSE 3, use o pacote nativo (`pacman -U`) ou o `.deb` como alternativa.
 
 ### Linux — .deb (Debian/Ubuntu)
 
@@ -218,7 +216,7 @@ sudo apt install ./vaultbase-<versão>-amd64.deb
 
 ### Windows — instalador NSIS (.exe)
 
-1. Baixe o `.exe` da [GitHub Release](https://github.com/gabrielnmaia-dev/VaultBase/releases).
+1. Baixe `vaultbase-<versão>-x64-setup.exe` da [GitHub Release](https://github.com/gabrielnmaia-dev/VaultBase/releases).
 2. Execute o instalador (instala por usuário, sem direitos de administrador).
 
 > **SmartScreen:** o instalador não é assinado (fora de escopo). O Windows pode

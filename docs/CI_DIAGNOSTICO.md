@@ -1,7 +1,13 @@
 # Diagnóstico de CI — VaultBase
 
-**Status:** PASSO 1 — diagnóstico apenas, nenhuma correção aplicada.
-**Bloqueador:** `gh` não instalado/não autenticado neste ambiente. Não foi possível ler os logs reais das execuções. Os itens marcados como "pendente de confirmação" exigem os logs das falhas (coleção via `gh run view <id> --log-failed`).
+**Status:** correções aplicadas (workflows `tests.yml`, `release.yml` e `aur-lint.yml`).
+**Resumo das correções:** removido o teste de diagnóstico que sempre falhava
+(`tests/test_diag_windows.py`); corrigido `check_versions.py` para ignorar
+comentário inline no `pkgver`; `apt-get` agora roda com `sudo` e usa
+`libwebkit2gtk-4.1-dev`; build Tauri usa `--bundles` (não `--target`);
+`build_sidecar.py` usa o Python atual quando `.venv` não existe; adicionado job
+`build-arch` que gera o pacote Arch nativo (`.pkg.tar.zst`); `publish` achata os
+artefatos e cria `SHA256SUMS.txt` corretamente.
 
 ## Workflows no repositório
 

@@ -76,15 +76,19 @@ As `depends` são derivadas do `control` do `.deb` construído pelo Tauri
 | Dep do .deb | Pacote do Arch | Motivo |
 |---|---|---|
 | libgtk-3-0 | gtk3 | Interface do Tauri (WebKitGTK) |
-| libwebkit2gtk-4.1-0 | webkit2gtk | Webview do Tauri |
+| libwebkit2gtk-4.1-0 | webkit2gtk-4.1 | Webview do Tauri |
 | (do .deb) | libsecret | Plugin store do Tauri |
 | (do ldd) | openssl | Sidecar Python (PyInstaller) |
 
 Opcional em `optdepends`:
 - `fuse2`: necessário para executar o AppImage (alternativa ao .deb)
 
-## Marcador CHANGEME
+## Licença e checksums
 
-O campo `license` no PKGBUILD está com `CHANGEME` até o mantenedor definir
-a licença (ver `docs/LICENSE_DECISION.md`). Não publique no AUR com
-`CHANGEME`.
+O campo `license` do PKGBUILD é `GPL-3.0-only` (conforme `LICENSE`).
+O `sha256sums` é preenchido por `scripts/update_pkgbuild.sh` a partir do
+`SHA256SUMS.txt` da release; antes da primeira release ele fica como `SKIP`.
+
+> Alternativa sem AUR: o workflow de release também publica um pacote Arch
+> nativo (`vaultbase-bin-<versão>-1-x86_64.pkg.tar.zst`) construído no job
+> `build-arch`. Instale com `sudo pacman -U <arquivo>`.

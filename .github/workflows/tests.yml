@@ -41,16 +41,6 @@ jobs:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package-lock.json') }}
 
-      - name: Instalar dependencias do sistema (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          if command -v pacman >/dev/null 2>&1; then
-            pacman -Syu --noconfirm python python-pip sqlite base-devel
-          else
-            apt-get update -y
-            apt-get install -y --no-install-recommends python3 python3-pip python3-venv sqlite3
-          fi
-
       - name: Instalar Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
@@ -68,12 +58,16 @@ jobs:
       - name: Resumo do backend em caso de falha
         if: failure()
         run: |
-          echo "## Falha no backend (pytest) — ${{ runner.os }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Ultima linha do passo.log:" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          tail -80 passo.log >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "## Falha no backend (pytest) — ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f passo.log ]; then
+            echo "Ultimas linhas do passo.log:" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -80 passo.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "A falha ocorreu antes da execucao do pytest (sem passo.log)." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload do log do backend (se falhar)
         if: failure()
@@ -81,6 +75,7 @@ jobs:
         with:
           name: log-backend-${{ matrix.os }}
           path: passo.log
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Instalar Node
@@ -100,12 +95,16 @@ jobs:
       - name: Resumo do frontend em caso de falha
         if: failure()
         run: |
-          echo "## Falha no frontend (vitest) — ${{ runner.os }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Ultima linha do passo.log:" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          tail -80 passo.log >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "## Falha no frontend (vitest) — ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f passo.log ]; then
+            echo "Ultimas linhas do passo.log:" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -80 passo.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "A falha ocorreu antes da execucao do vitest (sem passo.log)." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload do log do frontend (se falhar)
         if: failure()
@@ -113,4 +112,5 @@ jobs:
         with:
           name: log-frontend-${{ matrix.os }}
           path: passo.log
+          if-no-files-found: ignore
           retention-days: 7

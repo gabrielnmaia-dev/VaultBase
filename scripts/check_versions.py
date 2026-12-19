@@ -83,7 +83,8 @@ def read_pkgbuild() -> str | None:
     m = re.search(r'^pkgver=([^\n]+)', text, re.MULTILINE)
     if not m:
         fail(f"nao foi possivel ler pkgver em {path}")
-    return m.group(1).strip()
+    # Remove comentario inline (ex.: "0.1.0  # atualizado por ...").
+    return m.group(1).split("#", 1)[0].strip()
 
 
 def parse_version(version: str, fonte: str) -> tuple[int, int, int]:

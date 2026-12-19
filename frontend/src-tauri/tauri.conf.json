@@ -31,6 +31,11 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "VaultBase",
+    "homepage": "https://github.com/gabrielnmaia-dev/VaultBase",
+    "shortDescription": "Aplicativo desktop local para notas Markdown",
+    "license": "GPL-3.0-only",
+    "licenseFile": "../../LICENSE",
     "externalBin": ["binaries/vaultbase-backend"],
     "icon": [
       "icons/32x32.png",
@@ -39,6 +44,15 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "linux": {
+      "pacman": {
+        "pkgname": "vaultbase-bin",
+        "maintainer": "VaultBase <dev@vaultbase.app>",
+        "depends": ["libsecret", "openssl"],
+        "optdepends": ["fuse2: necessario para executar o AppImage"],
+        "files": {}
+      }
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser"
