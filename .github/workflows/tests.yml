@@ -1,0 +1,70 @@
+name: Testes (pytest + vitest)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Testes (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+
+    steps:
+      - name: Checkout do repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Cache do pip (backend)
+        uses: actions/cache@v4  # TODO: fixar por hash de commit
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements-dev.txt') }}
+
+      - name: Cache do npm (frontend)
+        uses: actions/cache@v4  # TODO: fixar por hash de commit
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: Instalar dependencias do sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if command -v pacman >/dev/null 2>&1; then
+            sudo pacman -Syu --noconfirm python python-pip sqlite base-devel
+          else
+            sudo apt-get update -y
+            sudo apt-get install -y --no-install-recommends python3 python3-pip python3-venv sqlite3
+          fi
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5  # TODO: fixar por hash de commit
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Rodar testes do backend (pytest)
+        run: python -m pytest
+
+      - name: Instalar Node
+        uses: actions/setup-node@v4  # TODO: fixar por hash de commit
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias Node
+        run: npm ci --prefix frontend
+
+      - name: Rodar testes do frontend (vitest)
+        run: npm run test --prefix frontend
