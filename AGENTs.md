@@ -189,7 +189,7 @@ criação de notas e navegação mais clara). O plano detalhado da Fase 3 está 
 - Relação: wikilink (`"[[X]]"` e lista aninhada `[[X]]` sem aspas na leitura;
   ao escrever, sempre string entre aspas `"[[X]]"`).
 - Pseudo-propriedades: `title`, `path`, `folder`, `tags`, `updated`.
-- Índice SQLite `SCHEMA_VERSION = 3`: tabela `props` tipada (`value_json`,
+- Índice SQLite `SCHEMA_VERSION = 4` (inclui `content_hash` na `notes`): tabela `props` tipada (`value_json`,
   `value_type`, `value_text`, `value_num`, `value_date`) com índices compostos
   e tabela `databases` (`path`, `name`, `definition_json`, `errors_json`,
   `updated_at`).

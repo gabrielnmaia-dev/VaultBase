@@ -225,7 +225,7 @@ Os pontos de extensão naturais são:
 ## Visão geral
 
 A Fase 3 acrescenta arquivos de definição `.vbase` (YAML), propriedades tipadas
-no índice SQLite (`SCHEMA_VERSION = 3`), motor de consulta em árvore com SQL
+no índice SQLite (`SCHEMA_VERSION = 4`, com `content_hash` na `notes`), motor de consulta em árvore com SQL
 100% parametrizado e a base mínima de escrita da Fase 2 (`atomic_write_*`,
 `version`/`ETag`, `If-Match` `412`/`428` e round-trip YAML via `ruamel.yaml`).
 

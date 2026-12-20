@@ -82,9 +82,7 @@ class VaultEventHandler(FileSystemEventHandler):
             existing = self._timers.pop(rel, None)
             if existing is not None:
                 existing.cancel()
-            timer = threading.Timer(
-                self.debounce_seconds, self._do_index, args=[rel]
-            )
+            timer = threading.Timer(self.debounce_seconds, self._do_index, args=[rel])
             self._timers[rel] = timer
             timer.start()
 
@@ -104,6 +102,13 @@ class VaultEventHandler(FileSystemEventHandler):
     def _remove(self, path: str) -> None:
         rel = self._rel(path)
         if rel is None:
+            return
+        # No Windows, os.replace usado na escrita atômica pode emitir um evento
+        # de deleção para o destino mesmo com o arquivo final já no lugar. Se o
+        # caminho ainda existe, remover do índice deixaria a nota "sumida" até
+        # o próximo rebuild; reindexar é a ação correta nesse caso.
+        if Path(path).exists():
+            self._schedule_index(path)
             return
         try:
             with self._db_lock:

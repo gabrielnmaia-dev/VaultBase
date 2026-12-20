@@ -30,7 +30,9 @@ def test_handler_indexes_modified_markdown(tmp_path):
 
     handler.on_modified(FileModifiedEvent(str(note)))
 
-    assert [row["path"] for row in conn.execute("SELECT path FROM notes")] == ["nota.md"]
+    assert [row["path"] for row in conn.execute("SELECT path FROM notes")] == [
+        "nota.md"
+    ]
 
 
 def test_handler_ignores_hidden_and_non_markdown(tmp_path):
@@ -59,9 +61,27 @@ def test_handler_removes_deleted_note(tmp_path):
     index_note(conn, vault, note)
     handler = VaultEventHandler(vault, tmp_path / "index.db", debounce_seconds=0)
 
+    note.unlink()
     handler.on_deleted(FileDeletedEvent(str(note)))
 
     assert conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 0
+
+
+def test_handler_reindexes_stale_deleted_event_when_file_still_exists(tmp_path):
+    """os.replace no Windows pode emitir delete+create para o mesmo caminho."""
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    note = vault / "nota.md"
+    note.write_text("# Nota\n", encoding="utf-8")
+    conn = make_conn(tmp_path)
+    index_note(conn, vault, note)
+    handler = VaultEventHandler(vault, tmp_path / "index.db", debounce_seconds=0)
+
+    handler.on_deleted(FileDeletedEvent(str(note)))
+
+    assert [row["path"] for row in conn.execute("SELECT path FROM notes")] == [
+        "nota.md"
+    ]
 
 
 def test_handler_moves_note_in_index(tmp_path):
@@ -77,7 +97,9 @@ def test_handler_moves_note_in_index(tmp_path):
 
     handler.on_moved(FileMovedEvent(str(old), str(new)))
 
-    assert [row["path"] for row in conn.execute("SELECT path FROM notes")] == ["nova.md"]
+    assert [row["path"] for row in conn.execute("SELECT path FROM notes")] == [
+        "nova.md"
+    ]
 
 
 def test_lifespan_reindexes_on_startup(tmp_path):

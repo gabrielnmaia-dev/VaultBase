@@ -10,7 +10,7 @@ reconstruído a qualquer momento.
 
 ## O que já funciona
 
-- Indexação incremental de uma vault em SQLite (schema v3).
+- Indexação incremental de uma vault em SQLite (schema v4).
 - Extração de título, tags, propriedades e links `[[Alvo]]`, `[[Alvo|alias]]`,
   `[[Alvo#seção]]`, `[[pasta/Nota]]` e `[[Nota.md]]`.
 - Embeds `![[arquivo]]` e links em code fences/crases inline são ignorados.
@@ -157,7 +157,7 @@ YAML inválido em uma nota gera aviso de log e não derruba a indexação das de
 | `notes_fts` | Tabela virtual FTS5 (`path UNINDEXED`, `title`, `body`), ligada por `notes.rowid`. |
 
 As tabelas filhas usam `ON DELETE CASCADE`. O schema é versionado por
-`PRAGMA user_version` (atual: 3); quando a versão muda, o índice (incluindo FTS
+`PRAGMA user_version` (atual: 4); quando a versão muda, o índice (incluindo FTS
 e triggers) é recriado. Nunca se roda `VACUUM` no índice.
 
 ## Desenvolvimento
