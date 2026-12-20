@@ -1,6 +1,6 @@
 # Maintainer: VaultBase <dev@vaultbase.app>
 pkgname=vaultbase-bin
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1              # resetado para 1 por scripts/update_pkgbuild.sh
 pkgdesc="Aplicativo desktop local para notas Markdown"
 arch=('x86_64')

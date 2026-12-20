@@ -7,6 +7,15 @@ e este projeto segue o [Versionamento Semantico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-19
+
+### Corrigido
+- Watcher ignorava eventos de delecao transitorios do Windows gerados por
+  `os.replace`, que podiam remover a nota do indice logo apos uma edicao; agora
+  o caminho e reindexado se o arquivo ainda existir
+- Teste de regressao cobrindo o evento de delecao obsoleto no watcher
+- Documentacao alinhada ao schema SQLite v4 (`content_hash`)
+
 ## [0.2.0] - 2026-12-19
 
 ### Adicionado
@@ -50,6 +59,7 @@ e este projeto segue o [Versionamento Semantico](https://semver.org/lang/pt-BR/)
 - Desktop Tauri 2 com backend como sidecar local (PyInstaller)
 - Autenticacao local por token Bearer e TrustedHostMiddleware
 
-[Unreleased]: https://github.com/gabrielnmaia-dev/VaultBase/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/gabrielnmaia-dev/VaultBase/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/gabrielnmaia-dev/VaultBase/releases/tag/v0.2.1
 [0.2.0]: https://github.com/gabrielnmaia-dev/VaultBase/releases/tag/v0.2.0
 [0.1.0]: https://github.com/gabrielnmaia-dev/VaultBase/releases/tag/v0.1.0
