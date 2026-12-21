@@ -1,7 +1,7 @@
 # Maintainer: VaultBase <dev@vaultbase.app>
 pkgname=vaultbase-bin
 pkgver=0.2.1
-pkgrel=1              # resetado para 1 por scripts/update_pkgbuild.sh
+pkgrel=1
 pkgdesc="Aplicativo desktop local para notas Markdown"
 arch=('x86_64')
 url="https://github.com/gabrielnmaia-dev/VaultBase"
@@ -19,7 +19,7 @@ provides=('vaultbase')
 conflicts=('vaultbase')
 options=('!strip' '!debug')  # binarios pre-compilados; nao separar debug
 source=("vaultbase-${pkgver}-amd64.deb::https://github.com/gabrielnmaia-dev/VaultBase/releases/download/v${pkgver}/vaultbase-${pkgver}-amd64.deb")
-sha256sums=('SKIP')  # atualizado por scripts/update_pkgbuild.sh
+sha256sums=('9224d8c2cd8f9a55697e992624adeffa6814c4787611888a63a25a84a1055c3c')
 
 # Nao extrair o .deb com bsdtar direto; extraimos manualmente no package().
 noextract=("vaultbase-${pkgver}-amd64.deb")

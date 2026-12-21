@@ -16,6 +16,6 @@ pkgbase = vaultbase-bin
 	options = !strip
 	options = !debug
 	source = vaultbase-0.2.1-amd64.deb::https://github.com/gabrielnmaia-dev/VaultBase/releases/download/v0.2.1/vaultbase-0.2.1-amd64.deb
-	sha256sums = SKIP
+	sha256sums = 9224d8c2cd8f9a55697e992624adeffa6814c4787611888a63a25a84a1055c3c
 
 pkgname = vaultbase-bin
