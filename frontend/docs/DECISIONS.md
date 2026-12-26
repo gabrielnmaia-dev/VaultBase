@@ -459,3 +459,50 @@ detail)`. Falha de rede e respostas 502/503/504 do proxy viram
   aqui e em `docs/DECISIONS.md` (D31).
 - **Reavaliar:** autosave com debounce e resolução de conflitos mais rica
   (diff/merge) se o editor evoluir; hoje o salvamento é explícito.
+
+## 27. Redesign de UI — etapa 1 (shell, abas, painéis e persistência local)
+
+- **Contexto:** o redesenho aprovado em `docs/UI_PLANO.md` combina a
+  organização do Obsidian (sidebar em árvore, abas, navegação e painéis
+  recolhíveis) com a linguagem de página do Notion, sem copiar marca, ícones ou
+  paleta exata e sem tocar no backend Python.
+- **Ícones:** `lucide-react@1.89.0` (fixo, >14 dias desde a publicação) com
+  wrapper em `src/components/icons.tsx` (16 px, traço 1.75, decorativos por
+  padrão). Os nomes antigos (`MenuIcon`, `CloseIcon` etc.) seguem exportados.
+- **Abas e histórico:** `TabsProvider` mantém abas únicas por `targetKey`
+  (`note:<path>`, `database:<path>`, `graph`, `settings`), histórico interno
+  com `voltar/avançar` e truncamento do futuro. A rota vem do hash (continua
+  compatível com `navigateToNote/Database/Graph` usados pelos testes e pelos
+  wikilinks) e é absorvida de forma derivada por `tabsStateForRoute`, sem
+  efeitos de sincronização com `setState`. Nova aba usa `openTarget(..., {
+  newTab: true })`; fechar a ativa escolhe a vizinha e fechar a última volta
+  ao início. Reordenar usa HTML5 drag-and-drop nativo das abas (sem nova
+  dependência; `@dnd-kit/core` fica para o Kanban).
+- **Layout persistido:** `LayoutProvider` guarda sidebar (largura 220–380 px,
+  recolhida, aba Arquivos/Busca/Databases), painel direito fechado por padrão
+  (`rightPanelOpen`) com aba lembrada e largura de página, em
+  `vaultbase:layout` com envelope `{ schemaVersion: 1, data }`; valores
+  legados/inválidos são saneados na carga.
+- **Estado por vault:** `VaultStateProvider` guarda favoritos e recentes
+  (limite 20, LRU) fora da vault. O escopo é `vault-<hash FNV-1a do caminho>`
+  no desktop (caminho fornecido pelo `DesktopGate` via `VaultPathContext`) ou
+  `navegador` quando o caminho não existe; o provider é remontado ao trocar de
+  vault pelo `key` de sessão do `App`.
+- **Tema:** `ThemeProvider` passa a ter `dark | light | system` com
+  `resolvedTheme` aplicado em `data-theme`; presets antigos são mapeados
+  (`obsidian`/`midnight` → `dark`, `light`/`sepia` → `light`). A etapa de
+  Configurações substitui a chave legada pelo store versionado.
+- **Shell:** `AppShell` organiza sidebar, área principal (TabBar + NavBar +
+  conteúdo + StatusBar) e painel direito condicional; atualização deixou de ser
+  banner fixo e virou indicador discreto na barra de status (`checkForUpdate`).
+  Ações sem endpoint (mover/renomear/lixeira, nova pasta, gerenciador de
+  arquivos, troca de vault no navegador) aparecem desabilitadas com explicação.
+  `HomeView` mostra estado vazio com três ações e `SettingsPage` é um stub
+  navegável com a seção Aparência (tema) para a etapa 2.
+- **Trade-off:** o editor atual continua sendo `textarea` + prévia com status
+  próprio; a barra de status lê a nota salva (palavras/caracteres e estado
+  carregado/erro) e a integração com o rascunho/CodeMirror fica para a etapa 4.
+  O aviso de atualização não faz mais requisição em destaque na tela.
+- **Reavaliar:** persistir abas abertas por vault na etapa 2/3 (hoje a sessão
+  começa sem abas), unificar status de salvamento com o editor CodeMirror e
+  usar o store Tauri no desktop mantendo o mesmo envelope versionado.

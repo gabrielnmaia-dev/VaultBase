@@ -3,7 +3,7 @@ import ForceGraph2D from 'react-force-graph-2d';
 import type { ForceGraphMethods, LinkObject, NodeObject } from 'react-force-graph-2d';
 
 import { useTheme } from '../../app/useTheme';
-import type { Theme } from '../../app/theme-context';
+import type { ResolvedTheme } from '../../app/theme-context';
 import {
   getNeighborIds,
   type ForceGraphData,
@@ -18,7 +18,7 @@ interface GraphCanvasProps {
 }
 
 const COLORS: Record<
-  Theme,
+  ResolvedTheme,
   {
     linkBase: string;
     linkActive: string;
@@ -28,38 +28,21 @@ const COLORS: Record<
     accent: string;
   }
 > = {
-  // Monocromático como a visualização de grafo da captura de referência.
-  obsidian: {
+  dark: {
     linkBase: 'rgba(190, 190, 190, 0.22)',
-    linkActive: 'rgba(235, 235, 235, 0.95)',
+    linkActive: 'rgba(220, 220, 220, 0.95)',
     linkDim: 'rgba(190, 190, 190, 0.06)',
-    label: 'rgba(222, 222, 222, 0.92)',
+    label: 'rgba(220, 220, 220, 0.92)',
     stroke: 'rgba(255, 255, 255, 0.16)',
-    accent: '#d6d6d6',
-  },
-  midnight: {
-    linkBase: 'rgba(148, 163, 184, 0.28)',
-    linkActive: 'rgba(138, 164, 255, 0.95)',
-    linkDim: 'rgba(148, 163, 184, 0.07)',
-    label: 'rgba(226, 232, 240, 0.92)',
-    stroke: 'rgba(255, 255, 255, 0.18)',
-    accent: '#8aa4ff',
+    accent: '#4fb3c8',
   },
   light: {
-    linkBase: 'rgba(71, 85, 105, 0.28)',
-    linkActive: 'rgba(63, 95, 216, 0.9)',
+    linkBase: 'rgba(71, 85, 105, 0.26)',
+    linkActive: 'rgba(14, 116, 144, 0.9)',
     linkDim: 'rgba(71, 85, 105, 0.08)',
-    label: 'rgba(30, 41, 59, 0.92)',
+    label: 'rgba(31, 31, 31, 0.92)',
     stroke: 'rgba(15, 23, 42, 0.18)',
-    accent: '#3f5fd8',
-  },
-  sepia: {
-    linkBase: 'rgba(109, 99, 85, 0.3)',
-    linkActive: 'rgba(154, 107, 53, 0.9)',
-    linkDim: 'rgba(109, 99, 85, 0.08)',
-    label: 'rgba(51, 45, 37, 0.92)',
-    stroke: 'rgba(51, 45, 37, 0.18)',
-    accent: '#9a6b35',
+    accent: '#0e7490',
   },
 };
 
@@ -80,8 +63,8 @@ function truncateLabel(label: string, max = 24): string {
  * e seus vizinhos e esmaece o resto; a simulação congela após `cooldownTicks`.
  */
 export function GraphCanvas({ data, highlightId, onNodeClick }: GraphCanvasProps) {
-  const { theme } = useTheme();
-  const colors = COLORS[theme];
+  const { resolvedTheme } = useTheme();
+  const colors = COLORS[resolvedTheme];
   const containerRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<
     ForceGraphMethods<GraphDisplayNode, GraphDisplayLink> | undefined

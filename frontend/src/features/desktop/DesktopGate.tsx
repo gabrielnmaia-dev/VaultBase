@@ -9,6 +9,7 @@ import {
 } from '../../api/runtime';
 import { createTauriBridge } from './desktopBridge';
 import type { DesktopBridge } from './desktopBridge';
+import { VaultPathContext } from '../../app/vault-path-context';
 
 type GateView =
   | { kind: 'starting'; vaultPath: string | null }
@@ -139,8 +140,16 @@ export function DesktopGate({
     void initialize();
   }, [initialize]);
 
-  if (runtimeMode === 'browser') return children(0);
-  if (view.kind === 'ready') return children(session);
+  if (runtimeMode === 'browser') {
+    return <VaultPathContext.Provider value={null}>{children(0)}</VaultPathContext.Provider>;
+  }
+  if (view.kind === 'ready') {
+    return (
+      <VaultPathContext.Provider value={currentVault}>
+        {children(session)}
+      </VaultPathContext.Provider>
+    );
+  }
 
   return (
     <main className="flex h-full items-center justify-center bg-bg px-6 text-fg">

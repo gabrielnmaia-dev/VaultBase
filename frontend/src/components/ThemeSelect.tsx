@@ -1,8 +1,8 @@
-import { THEME_PRESETS } from '../app/theme-context';
-import type { Theme } from '../app/theme-context';
+import { THEME_MODES } from '../app/theme-context';
+import type { ThemeMode } from '../app/theme-context';
 import { useTheme } from '../app/useTheme';
 
-/** Seletor compacto de preset de tema, usado na barra superior e na lateral. */
+/** Seletor de modo de cor (Escuro/Claro/Sistema). */
 export function ThemeSelect({ className = '' }: { className?: string }) {
   const { theme, setTheme } = useTheme();
 
@@ -11,12 +11,12 @@ export function ThemeSelect({ className = '' }: { className?: string }) {
       aria-label="Tema"
       title="Tema"
       value={theme}
-      onChange={(event) => setTheme(event.target.value as Theme)}
-      className={`h-8 rounded-md border border-border bg-transparent px-2 text-xs text-muted transition-colors hover:border-border-strong hover:text-fg focus-visible:border-accent ${className}`}
+      onChange={(event) => setTheme(event.target.value as ThemeMode)}
+      className={`h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg transition-colors hover:border-border-strong focus-visible:border-accent ${className}`}
     >
-      {THEME_PRESETS.map((preset) => (
-        <option key={preset.id} value={preset.id}>
-          {preset.label}
+      {THEME_MODES.map((mode) => (
+        <option key={mode.id} value={mode.id}>
+          {mode.label}
         </option>
       ))}
     </select>

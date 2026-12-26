@@ -19,6 +19,14 @@ export interface NoteDetail {
   links: string[];
 }
 
+export interface NoteCreate {
+  title: string;
+  body?: string;
+  tags?: string[];
+  path?: string;
+  folder?: string;
+}
+
 export interface NotePropertiesPatch {
   set?: Record<string, unknown>;
   unset?: string[];

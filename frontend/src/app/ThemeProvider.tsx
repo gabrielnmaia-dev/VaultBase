@@ -1,54 +1,72 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { THEME_PRESETS, THEME_STORAGE_KEY, ThemeContext } from './theme-context';
-import type { Theme } from './theme-context';
+import {
+  parseThemeMode,
+  THEME_MODES,
+  THEME_STORAGE_KEY,
+  ThemeContext,
+} from './theme-context';
+import type { ResolvedTheme, ThemeMode } from './theme-context';
 
-function isTheme(value: string): value is Theme {
-  return THEME_PRESETS.some((preset) => preset.id === value);
-}
-
-function readStoredTheme(): string | null {
+function readStoredMode(): ThemeMode {
   try {
-    return window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (typeof window === 'undefined') return 'dark';
+    return parseThemeMode(window.localStorage.getItem(THEME_STORAGE_KEY));
   } catch {
     // localStorage pode lançar em modo privado; cai no tema padrão.
-    return null;
+    return 'dark';
   }
 }
 
-function storeTheme(theme: Theme) {
+function storeMode(mode: ThemeMode) {
   try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    window.localStorage.setItem(THEME_STORAGE_KEY, mode);
   } catch {
     // Sem persistência disponível, o tema ainda vale para a sessão atual.
   }
 }
 
-function readInitialTheme(): Theme {
-  if (typeof window === 'undefined') return 'obsidian';
-  const stored = readStoredTheme();
-  if (stored === null) return 'obsidian';
-  if (isTheme(stored)) return stored;
-  // Compatibilidade com a versão anterior, que guardava só dark/light.
-  if (stored === 'dark') return 'midnight';
-  if (stored === 'light') return 'light';
-  return 'obsidian';
+function readSystemPrefersLight(): boolean {
+  try {
+    return typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: light)').matches
+      : false;
+  } catch {
+    return false;
+  }
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(readInitialTheme);
+  const [theme, setThemeState] = useState<ThemeMode>(readStoredMode);
+  const [systemLight, setSystemLight] = useState<boolean>(readSystemPrefersLight);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-
-  const setTheme = useCallback((next: Theme) => {
-    setThemeState(next);
-    storeTheme(next);
+    if (typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = (event: MediaQueryListEvent) => setSystemLight(event.matches);
+    media.addEventListener?.('change', onChange);
+    return () => media.removeEventListener?.('change', onChange);
   }, []);
 
-  const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
+  const resolvedTheme: ResolvedTheme =
+    theme === 'system' ? (systemLight ? 'light' : 'dark') : theme;
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
+
+  const setTheme = useCallback((next: ThemeMode) => {
+    const valid = THEME_MODES.some((mode) => mode.id === next);
+    const mode = valid ? next : 'dark';
+    setThemeState(mode);
+    storeMode(mode);
+  }, []);
+
+  const value = useMemo(
+    () => ({ theme, resolvedTheme, setTheme }),
+    [theme, resolvedTheme, setTheme],
+  );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

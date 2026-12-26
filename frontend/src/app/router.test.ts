@@ -23,6 +23,15 @@ describe('parseHash', () => {
     });
   });
 
+
+  it('reconhece a rota de Configurações e sua seção', () => {
+    expect(parseHash('#/settings')).toEqual({ name: 'settings' });
+    expect(parseHash('#/settings/appearance')).toEqual({
+      name: 'settings',
+      section: 'appearance',
+    });
+  });
+
   it('cai para início em hash desconhecido', () => {
     expect(parseHash('#/qualquer')).toEqual({ name: 'home' });
     expect(parseHash('#/note/')).toEqual({ name: 'home' });

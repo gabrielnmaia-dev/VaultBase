@@ -6,7 +6,8 @@ export type Route =
   | { name: 'home' }
   | { name: 'note'; path: string }
   | { name: 'database'; path: string }
-  | { name: 'graph'; from?: string };
+  | { name: 'graph'; from?: string }
+  | { name: 'settings'; section?: string };
 
 /** Converte o hash atual da URL em uma rota tipada. */
 export function parseHash(hash: string): Route {
@@ -29,6 +30,12 @@ export function parseHash(hash: string): Route {
     const query = raw.slice('/graph'.length).replace(/^\?/, '');
     const from = new URLSearchParams(query).get('from');
     return from ? { name: 'graph', from } : { name: 'graph' };
+  }
+
+  if (raw === '/settings' || raw.startsWith('/settings/')) {
+    const encoded = raw.slice('/settings'.length).replace(/^\//, '');
+    if (!encoded) return { name: 'settings' };
+    return { name: 'settings', section: decodeNotePathParam(encoded) };
   }
 
   return { name: 'home' };
@@ -65,6 +72,10 @@ export function navigateToDatabase(path: string) {
 export function navigateToGraph(from?: string) {
   const query = from ? `?from=${encodeURIComponent(from)}` : '';
   navigateTo(`#/graph${query}`);
+}
+
+export function navigateToSettings(section?: string) {
+  navigateTo(section ? `#/settings/${encodeURIComponent(section)}` : '#/settings');
 }
 
 export function navigateHome() {

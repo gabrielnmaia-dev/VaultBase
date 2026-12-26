@@ -1,25 +1,34 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CircleHelp,
+  Database,
+  Files,
+  HardDrive,
+  PanelLeftClose,
+  Search,
+  Settings,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
+import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 
-import { rebuildIndex } from '../../api/client';
-import { getApiErrorMessage } from '../../api/errors';
-import {
-  databasesQueryOptions,
-  notesQueryOptions,
-  tagsQueryOptions,
-} from '../../api/queryKeys';
-import { navigateToDatabase, navigateToNote } from '../../app/router';
+import { useLayout } from '../../app/useLayout';
 import type { Route } from '../../app/router';
+import { useVaultState } from '../../app/useVaultState';
+import { copyText } from '../../lib/clipboard';
+import { vaultDisplayName } from '../../lib/vault-key';
 import {
-  CloseIcon,
-  DatabaseIcon,
-  NoteIcon,
-  PlusIcon,
-  RefreshIcon,
-  WarningIcon,
-} from '../../components/icons';
-import { ThemeSelect } from '../../components/ThemeSelect';
-import { CreateDatabaseDialog } from '../../features/databases/CreateDatabaseDialog';
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  type SidebarTab,
+} from '../../settings/layout';
+import { useTabs } from '../../tabs/useTabs';
+import { NoteIcon } from '../icons';
+import { Menu } from '../ui/Menu';
+import { useToast } from '../ui/useToast';
+import { DatabasesPanel } from './sidebar/DatabasesPanel';
+import { FilesPanel } from './sidebar/FilesPanel';
+import { SearchPanel } from './sidebar/SearchPanel';
+import { HelpDialog } from './HelpDialog';
 
 interface SidebarProps {
   open: boolean;
@@ -27,248 +36,212 @@ interface SidebarProps {
   route: Route;
 }
 
+const TABS: { id: SidebarTab; label: string; icon: ReactNode }[] = [
+  { id: 'files', label: 'Arquivos', icon: <Files size={16} strokeWidth={1.75} aria-hidden="true" /> },
+  { id: 'search', label: 'Busca', icon: <Search size={16} strokeWidth={1.75} aria-hidden="true" /> },
+  {
+    id: 'databases',
+    label: 'Databases',
+    icon: <Database size={16} strokeWidth={1.75} aria-hidden="true" />,
+  },
+];
+
 export function Sidebar({ open, onClose, route }: SidebarProps) {
-  const [tag, setTag] = useState('');
-  const [createDbOpen, setCreateDbOpen] = useState(false);
-  const [rebuildMessage, setRebuildMessage] = useState<{
-    kind: 'success' | 'error';
-    text: string;
-  } | null>(null);
-  const queryClient = useQueryClient();
+  const { layout, updateLayout } = useLayout();
+  const { vaultPath } = useVaultState();
+  const { openTarget } = useTabs();
+  const { notify } = useToast();
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [resizing, setResizing] = useState(false);
 
-  const tagsQuery = useQuery(tagsQueryOptions());
-  const notesQuery = useQuery(notesQueryOptions(tag || undefined));
-  const databasesQuery = useQuery(databasesQueryOptions());
+  const activePath =
+    route.name === 'note' || route.name === 'database' ? route.path : null;
+  const vaultName = vaultDisplayName(vaultPath);
 
-  const rebuild = useMutation({
-    mutationFn: rebuildIndex,
-    onSuccess: async (result) => {
-      // O rebuild pode mudar notas, tags, links, busca e grafos; invalidar tudo
-      // evita esquecer alguma query derivada.
-      await queryClient.invalidateQueries();
-      setRebuildMessage({
-        kind: 'success',
-        text: `Índice atualizado (${result.status}).`,
-      });
-    },
-    onError: (error) => {
-      setRebuildMessage({
-        kind: 'error',
-        text: `Falha ao reindexar: ${getApiErrorMessage(error)}`,
-      });
-    },
-  });
+  const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = layout.sidebarWidth;
+    setResizing(true);
+    const onMove = (moveEvent: PointerEvent) => {
+      updateLayout({ sidebarWidth: startWidth + (moveEvent.clientX - startX) });
+    };
+    const onUp = () => {
+      setResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
-  const onRebuild = () => {
-    setRebuildMessage(null);
-    rebuild.mutate();
+  const onResizerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      updateLayout({ sidebarWidth: layout.sidebarWidth - 10 });
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      updateLayout({ sidebarWidth: layout.sidebarWidth + 10 });
+    }
   };
 
   return (
     <aside className="sidebar" data-open={open} aria-label="Barra lateral">
-      <div className="flex h-11 items-center justify-between gap-2 border-b border-border px-3">
-        <div className="flex items-center gap-2 text-sm font-semibold tracking-tight text-fg">
-          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
-            <NoteIcon className="text-[15px]" />
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-2.5">
+        <div className="flex min-w-0 items-center gap-2 text-[13px] font-semibold tracking-tight text-fg">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+            <NoteIcon size={15} />
           </span>
-          VaultBase
+          <span className="truncate">VaultBase</span>
         </div>
         <div className="flex items-center gap-1">
-          <ThemeSelect className="min-[901px]:hidden" />
           <button
             type="button"
-            onClick={onClose}
+            aria-label="Recolher barra lateral"
+            title="Recolher barra lateral"
+            onClick={() => updateLayout({ sidebarCollapsed: true })}
+            className="hidden h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg min-[901px]:inline-flex"
+          >
+            <PanelLeftClose size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             aria-label="Fechar barra lateral"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg min-[901px]:hidden"
+            onClick={onClose}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg min-[901px]:hidden"
           >
-            <CloseIcon />
+            <X size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      <div className="space-y-2 border-b border-border p-3">
-        <div>
-          <label
-            htmlFor="sidebar-tag-filter"
-            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-subtle"
-          >
-            Filtrar por tag
-          </label>
-          <select
-            id="sidebar-tag-filter"
-            value={tag}
-            onChange={(event) => setTag(event.target.value)}
-            className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-fg outline-none focus-visible:border-accent"
-          >
-            <option value="">Todas as tags</option>
-            {(tagsQuery.data ?? []).map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <button
-          type="button"
-          onClick={onRebuild}
-          disabled={rebuild.isPending}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[13px] text-fg transition-colors hover:border-border-strong hover:bg-hover disabled:opacity-60"
-        >
-          <RefreshIcon
-            className={`text-[15px] ${rebuild.isPending ? 'animate-spin' : ''}`}
-          />
-          {rebuild.isPending ? 'Reindexando…' : 'Reindexar'}
-        </button>
-
-        {rebuildMessage ? (
-          <p
-            role="status"
-            aria-live="polite"
-            className={`text-xs ${
-              rebuildMessage.kind === 'success' ? 'text-success' : 'text-danger'
-            }`}
-          >
-            {rebuildMessage.text}
-          </p>
-        ) : null}
+      <div
+        role="tablist"
+        aria-label="Seções da barra lateral"
+        className="flex shrink-0 items-center gap-0.5 border-b border-border px-1.5 py-1"
+      >
+        {TABS.map((tab) => {
+          const selected = layout.sidebarTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              id={`sidebar-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={`sidebar-panel-${tab.id}`}
+              title={tab.label}
+              onClick={() => updateLayout({ sidebarTab: tab.id })}
+              className={`inline-flex h-7 w-8 items-center justify-center rounded-md transition-colors ${
+                selected
+                  ? 'bg-active text-fg'
+                  : 'text-muted hover:bg-hover hover:text-fg'
+              }`}
+            >
+              {tab.icon}
+              <span className="sr-only">{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="border-b border-border px-2 py-2">
-        <div className="flex items-center justify-between px-1 pb-1.5">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-subtle">
-            Databases
-          </span>
-          <button
-            type="button"
-            aria-label="Criar database"
-            onClick={() => setCreateDbOpen(true)}
-            className="inline-flex h-5 w-5 items-center justify-center rounded text-muted hover:bg-hover hover:text-fg"
-          >
-            <PlusIcon className="text-[13px]" />
-          </button>
-        </div>
-
-        {databasesQuery.data && databasesQuery.data.length > 0 ? (
-          <ul className="space-y-0.5" aria-label="Lista de databases">
-            {databasesQuery.data.map((db) => {
-              const active = route.name === 'database' && route.path === db.path;
-              return (
-                <li key={db.path}>
-                  <button
-                    type="button"
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => {
-                      navigateToDatabase(db.path);
-                      onClose();
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors ${
-                      active
-                        ? 'bg-active text-fg'
-                        : 'text-muted hover:bg-hover hover:text-fg'
-                    }`}
-                  >
-                    <DatabaseIcon className="shrink-0 text-[13px] text-subtle" />
-                    <span className="min-w-0 flex-1 truncate font-medium">
-                      {db.name}
-                    </span>
-                    {db.has_errors ? (
-                      <WarningIcon
-                        className="shrink-0 text-[13px] text-danger"
-                        aria-label="Database com problemas"
-                      />
-                    ) : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+      <div
+        id={`sidebar-panel-${layout.sidebarTab}`}
+        role="tabpanel"
+        aria-labelledby={`sidebar-tab-${layout.sidebarTab}`}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        {layout.sidebarTab === 'files' ? (
+          <FilesPanel activePath={activePath} onNavigate={onClose} />
+        ) : layout.sidebarTab === 'search' ? (
+          <SearchPanel onNavigate={onClose} />
         ) : (
-          <p className="px-1 py-1 text-xs text-subtle">Nenhuma database.</p>
+          <DatabasesPanel
+            activePath={route.name === 'database' ? route.path : null}
+            onNavigate={onClose}
+          />
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center justify-between px-3 pb-1.5 pt-3">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-subtle">
-            Notas
-          </span>
-          {notesQuery.data ? (
-            <span className="text-[11px] tabular-nums text-subtle">
-              {notesQuery.data.length}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {notesQuery.isPending ? (
-            <div className="space-y-2 p-1" aria-label="Carregando notas">
-              {Array.from({ length: 6 }, (_, index) => (
-                <div key={index} className="animate-pulse rounded-lg bg-hover p-2">
-                  <div className="h-3 w-2/3 rounded bg-border" />
-                  <div className="mt-1.5 h-2.5 w-1/2 rounded bg-border/70" />
-                </div>
-              ))}
-            </div>
-          ) : notesQuery.isError ? (
-            <div className="rounded-lg border border-danger/30 bg-danger-soft p-3 text-xs text-danger">
-              <p>
-                {getApiErrorMessage(
-                  notesQuery.error,
-                  'Não foi possível carregar as notas.',
-                )}
-              </p>
-              <button
-                type="button"
-                onClick={() => void notesQuery.refetch()}
-                className="mt-2 rounded-md border border-danger/40 px-2 py-1 font-medium hover:bg-danger/10"
-              >
-                Tentar novamente
-              </button>
-            </div>
-          ) : notesQuery.data.length === 0 ? (
-            <p className="px-1 py-2 text-xs text-muted">
-              {tag
-                ? `Nenhuma nota com a tag “${tag}”.`
-                : 'Nenhuma nota indexada. Use “Reindexar” para ler a vault.'}
-            </p>
-          ) : (
-            <ul className="space-y-0.5" aria-label="Lista de notas">
-              {notesQuery.data.map((note) => {
-                const active = route.name === 'note' && route.path === note.path;
-                return (
-                  <li key={note.path}>
-                    <button
-                      type="button"
-                      aria-current={active ? 'page' : undefined}
-                      onClick={() => {
-                        navigateToNote(note.path);
-                        onClose();
-                      }}
-                      className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
-                        active
-                          ? 'bg-active text-fg'
-                          : 'text-muted hover:bg-hover hover:text-fg'
-                      }`}
-                    >
-                      <span className="block truncate text-[13px] font-medium">
-                        {note.title}
-                      </span>
-                      <span className="mt-0.5 block truncate font-mono text-[11px] text-subtle">
-                        {note.path}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+      <div className="flex shrink-0 items-center gap-1 border-t border-border p-1.5">
+        <Menu
+          label={`Vault atual: ${vaultName}`}
+          title={vaultPath ?? 'Vault local (navegador)'}
+          wrapperClassName="min-w-0 flex-1"
+          triggerClassName="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted transition-colors hover:bg-hover hover:text-fg"
+          trigger={
+            <>
+              <HardDrive size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span className="truncate">{vaultName}</span>
+            </>
+          }
+          items={[
+            {
+              id: 'switch-vault',
+              label: 'Trocar vault…',
+              disabled: true,
+              hint: vaultPath
+                ? 'Disponível no aplicativo desktop pelo menu da janela.'
+                : 'No modo navegador o caminho da vault não é exposto pela API.',
+            },
+            {
+              id: 'copy-vault-path',
+              label: 'Copiar caminho da vault',
+              disabled: !vaultPath,
+              hint: vaultPath
+                ? vaultPath
+                : 'No modo navegador a vault é representada pela chave “navegador”.',
+              onSelect: () => {
+                if (!vaultPath) return;
+                void copyText(vaultPath).then((ok) => {
+                  notify(
+                    ok ? 'Caminho da vault copiado.' : 'Não foi possível copiar o caminho.',
+                    ok ? 'success' : 'error',
+                  );
+                });
+              },
+            },
+          ]}
+        />
+        <button
+          type="button"
+          aria-label="Ajuda"
+          title="Ajuda"
+          onClick={() => setHelpOpen(true)}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg"
+        >
+          <CircleHelp size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Configurações"
+          title="Configurações"
+          onClick={() => {
+            openTarget({ kind: 'settings' });
+            onClose();
+          }}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg"
+        >
+          <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
       </div>
 
-      {createDbOpen ? (
-        <CreateDatabaseDialog open onOpenChange={setCreateDbOpen} />
-      ) : null}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Redimensionar barra lateral"
+        aria-valuemin={SIDEBAR_MIN_WIDTH}
+        aria-valuemax={SIDEBAR_MAX_WIDTH}
+        aria-valuenow={layout.sidebarWidth}
+        tabIndex={0}
+        data-dragging={resizing}
+        onPointerDown={startResize}
+        onKeyDown={onResizerKeyDown}
+        className="sidebar-resizer"
+      />
+
+      {helpOpen ? <HelpDialog onClose={() => setHelpOpen(false)} /> : null}
     </aside>
   );
 }

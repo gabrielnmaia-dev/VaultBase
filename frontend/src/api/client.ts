@@ -17,6 +17,7 @@ import type {
   FilterNode,
   GraphResponse,
   Health,
+  NoteCreate,
   NoteDetail,
   NotePropertiesPatch,
   NoteSummary,
@@ -166,6 +167,14 @@ export function listNotes(params: { tag?: string } = {}): Promise<NoteSummary[]>
 export function getNote(path: string): Promise<NoteDetail> {
   // A codificação por segmento é feita aqui para centralizar a regra.
   return request<NoteDetail>(`/notes/${encodeNotePath(path)}`);
+}
+
+export function createNote(payload: NoteCreate): Promise<NoteDetail> {
+  return request<NoteDetail>('/notes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 }
 
 export function getBacklinks(path: string): Promise<Backlink[]> {
