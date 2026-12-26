@@ -11,9 +11,11 @@ e este projeto segue o [Versionamento Semantico](https://semver.org/lang/pt-BR/)
 
 ### Adicionado
 - Botao direto 'Abrir grafo' na barra de navegacao para acessar o grafo global sem passar pelo menu de abas
+- Atalhos visiveis na barra lateral para o grafo global e para o grafo local da nota ativa
+- Publicacao automatica de releases no GitHub a cada push na `main` (cria/atualiza a tag `v<versao>` e a release com artefatos e checksums; tags `v*` e `workflow_dispatch` continuam suportados)
 
 ### Corrigido
-- Barra lateral colapsada sumia completamente e nao havia como reabri-la; agora exibe um botao de expandir na borda quando colapsada
+- Barra lateral colapsada nao zera mais a coluna do layout nem esconde o conteudo principal; a sidebar recolhe para uma faixa estreita com botao acessivel de expandir
 - Erro de tipo no CreateNoteDialog (`folder` podia enviar `null` onde a API espera `string | undefined`)
 - Configuracao do vitest estava coletando testes do `node_modules/zod`; agora escaneia apenas `src/**`
 - API do `notes.py` e `yaml_rt.py` estavam incompatíveis com os testes de servico e round-trip YAML; assinaturas ajustadas e funcao `update_note_content` adicionada

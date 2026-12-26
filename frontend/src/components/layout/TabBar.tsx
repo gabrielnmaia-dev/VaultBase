@@ -5,7 +5,6 @@ import {
   FileText,
   List,
   Network,
-  PanelLeftOpen,
   PanelRight,
   Plus,
   Settings,
@@ -27,7 +26,6 @@ import { NewNoteDialog } from './NewNoteDialog';
 
 interface TabBarProps {
   onOpenSidebarMobile: () => void;
-  onToggleSidebarDesktop: () => void;
   onToggleRightPanel: () => void;
 }
 
@@ -46,11 +44,7 @@ function tabIcon(tab: Tab) {
 }
 
 /** Barra de abas: reordenar arrastando, fechar, nova aba, lista e painel direito. */
-export function TabBar({
-  onOpenSidebarMobile,
-  onToggleSidebarDesktop,
-  onToggleRightPanel,
-}: TabBarProps) {
+export function TabBar({ onOpenSidebarMobile, onToggleRightPanel }: TabBarProps) {
   const { layout } = useLayout();
   const {
     state,
@@ -165,14 +159,6 @@ export function TabBar({
           onClick={onOpenSidebarMobile}
           className="mobile-only"
         />
-        {layout.sidebarCollapsed ? (
-          <IconButton
-            label="Expandir barra lateral"
-            icon={<PanelLeftOpen size={16} strokeWidth={1.75} aria-hidden="true" />}
-            onClick={onToggleSidebarDesktop}
-            className="desktop-only"
-          />
-        ) : null}
       </div>
 
       <div role="tablist" aria-label="Abas abertas" className="tabbar-tabs">

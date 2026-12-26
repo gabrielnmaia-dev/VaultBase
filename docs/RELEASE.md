@@ -5,7 +5,9 @@ VaultBase:
 
 1. `bump_version.py <x.y.z>` — atualiza a versão em todos os artefatos.
 2. Atualizar `CHANGELOG.md` com a seção da versão.
-3. Commit + tag `v<x.y.z>`.
+3. Commit e push na `main` (ou, opcionalmente, commit + tag `v<x.y.z>` e push
+   com `--tags`). O workflow cria/atualiza automaticamente a tag `v<versão>` e a
+   GitHub Release a partir de `app/__version__.py`.
 4. CI roda `check_versions.py`, testes (Linux + Windows), builds
    (AppImage, deb, pacman nativo do Arch, NSIS) e o job `publish` (GitHub
    Release com `SHA256SUMS.txt`).
@@ -111,16 +113,27 @@ Adicione uma nova seção no topo do `CHANGELOG.md` (formato Keep a Changelog):
 
 O corpo da GitHub Release será extraído automaticamente desta seção.
 
-### 3. Commit e tag
+### 3. Commit e push (tag automática)
 
 ```bash
 git add -A
 git commit -m "chore(release): prepara versao 0.2.0"
+git push origin main
+```
+
+O push na `main` dispara o CI de release. O job `publish` lê a versão de
+`app/__version__.py`, cria a tag `v<versão>` (se ainda não existir) apontando
+para o commit atual e cria ou atualiza a GitHub Release correspondente.
+
+Também é possível publicar manualmente com tag:
+
+```bash
 git tag v0.2.0
 git push origin main --tags
 ```
 
-O push da tag dispara o CI de release.
+Reexecuções e novos pushes na mesma versão atualizam título, notas (a partir do
+`CHANGELOG.md`) e artefatos da release existente, sem duplicá-la.
 
 ### 4. CI: testes, builds e publish
 
@@ -133,8 +146,9 @@ O workflow `.github/workflows/release.yml` roda:
 3. **build**: AppImage e deb (Linux) e NSIS (Windows), com nomes padronizados.
 4. **build-arch**: compila nativamente em container `archlinux:latest` e gera
    `vaultbase-bin-<versão>-1-x86_64.pkg.tar.zst` com `makepkg`.
-5. **publish** (só em tags `v*` ou `workflow_dispatch` com `tag` e
-   `dry_run=false`): baixa artefatos, gera `SHA256SUMS.txt`, cria/atualiza a
+5. **publish** (em push na `main`, tags `v*` ou `workflow_dispatch` com
+   `dry_run=false`): usa `app/__version__.py` no push da `main` (ou a tag
+   informada), baixa artefatos, gera `SHA256SUMS.txt`, cria/atualiza a tag e a
    GitHub Release com todos os pacotes e checksums.
 
 O corpo da release vem da seção correspondente do `CHANGELOG.md`.

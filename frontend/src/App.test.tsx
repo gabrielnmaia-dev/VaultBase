@@ -52,6 +52,9 @@ function installFetchMock(notes = NOTES): FetchMock {
     }
     if (url.endsWith('/notes')) return jsonResponse(notes);
     if (url.includes('/backlinks')) return jsonResponse([]);
+    if (url.includes('/graph/local')) {
+      return jsonResponse({ nodes: [], edges: [], truncated: false });
+    }
     if (url.includes('/local-graph')) {
       return jsonResponse({ nodes: [], edges: [] });
     }
@@ -281,9 +284,13 @@ describe('Painel direito e layout', () => {
     ).toBeInTheDocument();
   });
 
-  it('recolhe a sidebar e persiste no layout', async () => {
+  it('recolhe a sidebar sem esconder o conteúdo e permite expandir de novo', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    const { container } = render(<App />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Nenhuma nota aberta' }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getAllByRole('button', { name: 'Recolher barra lateral' })[0]);
     await waitFor(() => {
@@ -293,5 +300,51 @@ describe('Painel direito e layout', () => {
       };
       expect(envelope.data.sidebarCollapsed).toBe(true);
     });
+
+    // O bug original escondia o conteúdo porque a coluna da sidebar virava 0px
+    // e o conteúdo caía nela. O shell precisa continuar visível e oferecer a
+    // expansão pela borda.
+    const main = screen.getByRole('main');
+    expect(within(main).getByRole('heading', { name: 'Nenhuma nota aberta' })).toBeInTheDocument();
+    const shell = container.querySelector('.app-shell');
+    expect(shell).toHaveAttribute('data-sidebar-collapsed', 'true');
+    expect(
+      (shell as HTMLElement).style.getPropertyValue('--vb-sidebar-track'),
+    ).not.toBe('0px');
+
+    const expand = screen.getByRole('button', { name: 'Expandir barra lateral' });
+    await user.click(expand);
+    expect(
+      await screen.findByRole('heading', { name: 'Nenhuma nota aberta' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Recolher barra lateral' })).toBeInTheDocument();
+  });
+
+  it('expõe atalhos visíveis para o grafo global e para o grafo local da nota', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const graphNav = await screen.findByRole('navigation', { name: 'Grafos' });
+    const globalButton = within(graphNav).getByRole('button', { name: 'Grafo global' });
+    const localButton = within(graphNav).getByRole('button', { name: 'Grafo local' });
+    expect(globalButton).toBeEnabled();
+    expect(localButton).toBeDisabled();
+
+    await user.click(globalButton);
+    await waitFor(() => expect(window.location.hash).toBe('#/graph'));
+    expect(await screen.findByRole('tab', { name: /Grafo/ })).toBeInTheDocument();
+
+    // O grafo local fica disponível quando há uma nota ativa.
+    await user.click(
+      within(await screen.findByRole('tree', { name: 'Árvore de arquivos' })).getByRole(
+        'button',
+        { name: 'Diário' },
+      ),
+    );
+    await waitFor(() => expect(window.location.hash).toContain('Di%C3%A1rio.md'));
+    expect(within(graphNav).getByRole('button', { name: 'Grafo local' })).toBeEnabled();
+    await user.click(within(graphNav).getByRole('button', { name: 'Grafo local' }));
+    const panel = await screen.findByRole('complementary', { name: 'Painel da nota' });
+    expect(within(panel).getByRole('tab', { name: 'Grafo local' })).toBeInTheDocument();
   });
 });

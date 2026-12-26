@@ -86,7 +86,11 @@ export function AppShell({ route, children }: AppShellProps) {
   }, [updateLayout]);
 
   const shellStyle = {
-    '--vb-sidebar-track': layout.sidebarCollapsed ? '0px' : `${layout.sidebarWidth}px`,
+    // Recolhida, a sidebar continua ocupando uma faixa estreita para o botão
+    // de expandir; nunca vira 0px (isso jogava o conteúdo para uma coluna nula).
+    '--vb-sidebar-track': layout.sidebarCollapsed
+      ? 'var(--vb-sidebar-collapsed-width)'
+      : `${layout.sidebarWidth}px`,
     '--vb-right-panel-track': layout.rightPanelOpen
       ? 'var(--vb-right-panel-width)'
       : '0px',
@@ -114,9 +118,6 @@ export function AppShell({ route, children }: AppShellProps) {
       <div className="main-column">
         <TabBar
           onOpenSidebarMobile={() => setMobileSidebarOpen(true)}
-          onToggleSidebarDesktop={() =>
-            updateLayout({ sidebarCollapsed: !layout.sidebarCollapsed })
-          }
           onToggleRightPanel={() =>
             updateLayout({ rightPanelOpen: !layout.rightPanelOpen })
           }

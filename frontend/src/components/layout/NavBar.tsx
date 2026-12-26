@@ -184,11 +184,18 @@ export function NavBar({ route }: NavBarProps) {
         icon={<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />}
       />
 
-      <IconButton
-        label="Abrir grafo"
+      <button
+        type="button"
+        className="navbar-graph-button"
+        aria-label="Abrir grafo"
+        title="Abrir grafo global"
+        data-active={route.name === 'graph'}
+        aria-current={route.name === 'graph' ? 'page' : undefined}
         onClick={() => navigateToGraph()}
-        icon={<Network size={16} strokeWidth={1.75} aria-hidden="true" />}
-      />
+      >
+        <Network size={15} strokeWidth={1.75} aria-hidden="true" />
+        <span>Grafo</span>
+      </button>
 
       <div
         className="mx-1 flex min-w-0 flex-1 items-center gap-1 text-xs"

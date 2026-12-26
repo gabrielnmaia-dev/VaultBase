@@ -42,6 +42,7 @@
   --vb-font-reading: 16px;
   --vb-density: 1;
   --vb-sidebar-width: 260px;
+  --vb-sidebar-collapsed-width: 44px;
   --vb-right-panel-width: 300px;
 }
 
@@ -401,6 +402,8 @@ p {
 
 .sidebar {
   position: relative;
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -411,10 +414,32 @@ p {
   border-right: 1px solid var(--vb-border);
 }
 
+.sidebar-collapse-handle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 100%;
+  height: 100%;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--vb-muted);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.sidebar-collapse-handle:hover,
+.sidebar-collapse-handle:focus-visible {
+  color: var(--vb-accent);
+  background: var(--vb-hover);
+  outline: none;
+}
+
 @media (min-width: 901px) {
   .app-shell[data-sidebar-collapsed='true'] > .sidebar {
-    width: 44px;
-    min-width: 44px;
+    width: var(--vb-sidebar-collapsed-width);
+    min-width: var(--vb-sidebar-collapsed-width);
     overflow: hidden;
   }
 
@@ -422,6 +447,7 @@ p {
   .app-shell[data-sidebar-collapsed='true'] .sidebar-tabs,
   .app-shell[data-sidebar-collapsed='true'] .sidebar-actions,
   .app-shell[data-sidebar-collapsed='true'] .sidebar-body,
+  .app-shell[data-sidebar-collapsed='true'] .sidebar-quick-links,
   .app-shell[data-sidebar-collapsed='true'] .sidebar-footer,
   .app-shell[data-sidebar-collapsed='true'] .sidebar-resizer {
     display: none;
@@ -429,20 +455,6 @@ p {
 
   .sidebar-collapse-handle {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    padding: 8px 0;
-    cursor: pointer;
-    color: var(--vb-muted);
-    transition: color 0.15s ease, background 0.15s ease;
-  }
-
-  .sidebar-collapse-handle:hover,
-  .sidebar-collapse-handle:focus-visible {
-    color: var(--vb-accent);
-    background: var(--vb-hover);
   }
 }
 
@@ -476,6 +488,52 @@ p {
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
+}
+
+.sidebar-quick-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 6px;
+  border-top: 1px solid var(--vb-border);
+}
+
+.sidebar-quick-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--vb-radius);
+  background: transparent;
+  color: var(--vb-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.sidebar-quick-link:hover:not(:disabled) {
+  background: var(--vb-hover);
+  color: var(--vb-fg);
+}
+
+.sidebar-quick-link[data-active='true'] {
+  border-color: color-mix(in srgb, var(--vb-accent) 35%, transparent);
+  background: var(--vb-accent-soft);
+  color: var(--vb-fg);
+}
+
+.sidebar-quick-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .sidebar-footer {
@@ -531,6 +589,8 @@ p {
 }
 
 .main-column {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -675,6 +735,34 @@ p {
   background: var(--vb-bg);
 }
 
+.navbar-graph-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--vb-radius);
+  background: transparent;
+  color: var(--vb-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.navbar-graph-button:hover {
+  background: var(--vb-hover);
+  color: var(--vb-fg);
+}
+
+.navbar-graph-button[data-active='true'] {
+  background: var(--vb-active);
+  color: var(--vb-fg);
+}
+
 .navbar .nav-crumbs {
   display: flex;
   align-items: center;
@@ -716,6 +804,8 @@ p {
 }
 
 .right-panel {
+  grid-column: 3;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -936,6 +1026,11 @@ p {
   .app-shell[data-has-panel='false'] {
     grid-template-columns: minmax(0, 1fr);
     height: 100dvh;
+  }
+
+  .main-column {
+    grid-column: 1;
+    grid-row: 1;
   }
 
   .sidebar {

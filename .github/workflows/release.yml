@@ -382,12 +382,10 @@ jobs:
   publish:
     name: Publica release no GitHub
     needs: [build, build-arch]
-    # Roda em tags v* ou workflow_dispatch com tag informada,
-    # desde que dry_run nao seja "true".
-    if: >
-      (startsWith(github.ref, 'refs/tags/v') ||
-       (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')) &&
-      github.event.inputs.dry_run != 'true'
+    # Publicacao automatica em push na main, em tags v* e em workflow_dispatch
+    # (desde que dry_run nao seja "true"). Em push na main a tag v<versao> e
+    # criada/atualizada a partir de app/__version__.py.
+    if: github.event.inputs.dry_run != 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -420,20 +418,38 @@ jobs:
         run: |
           which gh || (echo "gh CLI nao encontrada" && exit 1)
 
-      - name: Extrai versao da tag
+      - name: Determina versao e tag da release
         id: version
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG_REF="${INPUT_TAG:-$GITHUB_REF_NAME}"
-          TAG="${TAG_REF#v}"
-          echo "version=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${TAG}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG_REF="${INPUT_TAG}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_REF="${GITHUB_REF_NAME}"
+          else
+            # Push para main: a versao unica vem do arquivo de versao do app.
+            VERSION_FILE=$(grep '^__version__ = ' app/__version__.py | cut -d'"' -f2)
+            TAG_REF="v${VERSION_FILE}"
+          fi
+          case "${TAG_REF}" in
+            v*) TAG="${TAG_REF}" ;;
+            *) TAG="v${TAG_REF}" ;;
+          esac
+          VERSION="${TAG#v}"
+          if [ -z "${VERSION}" ] || [ "${TAG_REF}" = "main" ] || [ "${TAG_REF}" = "refs/heads/main" ]; then
+            echo "ERRO: nao foi possivel determinar a versao da release (TAG_REF=${TAG_REF})" >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Release automatica: tag ${TAG}, versao ${VERSION}"
 
       - name: Determina se e pre-release (tag rc/beta/alpha)
         id: prerelease
         run: |
-          TAG="v${{ steps.version.outputs.version }}"
+          TAG="${{ steps.version.outputs.tag }}"
           if echo "${TAG}" | grep -qE '\-(rc|beta|alpha)\.'; then
             echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
           else
@@ -448,35 +464,48 @@ jobs:
           VERSION="${{ steps.version.outputs.version }}"
           TAG="${{ steps.version.outputs.tag }}"
           IS_PRERELEASE="${{ steps.prerelease.outputs.is_prerelease }}"
-          # Corpo da release a partir da secao do CHANGELOG
-          RELEASE_BODY=$(awk "/^## \[${VERSION}\]/,/^## \[/" CHANGELOG.md | head -n -1)
-          if [ -z "$RELEASE_BODY" ]; then
+          # Corpo da release: secao da versao no CHANGELOG, sem o cabecalho e
+          # sem as linhas de link do rodape.
+          RELEASE_BODY=$(awk -v header="## [${VERSION}]" '
+            index($0, header) == 1 { inside = 1; next }
+            inside && /^## \[/ { exit }
+            inside { print }
+          ' CHANGELOG.md)
+          if [ -z "${RELEASE_BODY}" ]; then
             RELEASE_BODY="Release ${VERSION}"
           fi
           PRERELEASE_FLAG=""
           if [ "${IS_PRERELEASE}" = "true" ]; then
             PRERELEASE_FLAG="--prerelease"
           fi
-          # Cria release se nao existir
-          if ! gh release view "${TAG}" --json tagName >/dev/null 2>&1; then
+          if gh release view "${TAG}" --json tagName >/dev/null 2>&1; then
+            # Reexecucoes (ou novos pushes na main) atualizam titulo, notas e
+            # artefatos da mesma versao, sem duplicar a release.
+            gh release edit "${TAG}" \
+              --title "VaultBase ${VERSION}" \
+              --notes "${RELEASE_BODY}" \
+              ${PRERELEASE_FLAG}
+          else
+            # Em push na main a tag v<versao> ainda nao existe; o gh a cria
+            # apontando para o commit atual. Em push de tag ela ja existe e o
+            # GitHub a mantem.
             gh release create "${TAG}" \
               --title "VaultBase ${VERSION}" \
               --notes "${RELEASE_BODY}" \
-              --target main \
+              --target "${GITHUB_SHA}" \
               ${PRERELEASE_FLAG}
           fi
-          # Faz upload dos artefatos e checksums
+          # Faz upload dos artefatos e checksums (sobrescreve os mesmo nomes).
           mapfile -t FILES < <(find dist -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%p\n' | sort)
           gh release upload "${TAG}" dist/SHA256SUMS.txt "${FILES[@]}" --clobber
 
   arch-package-test:
     name: Teste do pacote AUR no container Arch
     needs: publish
-    # So roda em tags v* (release de verdade) ou workflow_dispatch com tag.
-    # Pula em tags de pre-release (rc/beta/alpha).
+    # Roda depois de qualquer release publicada (push main, tag v* ou
+    # workflow_dispatch). Pula ensaio dry_run e tags de pre-release.
     if: >
-      (startsWith(github.ref, 'refs/tags/v') ||
-       (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')) &&
+      github.event.inputs.dry_run != 'true' &&
       !contains(github.event.inputs.tag || github.ref_name, '-rc.') &&
       !contains(github.event.inputs.tag || github.ref_name, '-beta.') &&
       !contains(github.event.inputs.tag || github.ref_name, '-alpha.')
@@ -494,16 +523,25 @@ jobs:
       - name: Checkout do repositorio
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
           fetch-depth: 0
 
-      - name: Extrair versao da tag
+      - name: Extrair versao da release
         id: version
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
-          TAG="${TAG#v}"
-          echo "version=${TAG}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG_REF="${INPUT_TAG}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_REF="${GITHUB_REF_NAME}"
+          else
+            VERSION_FILE=$(grep '^__version__ = ' app/__version__.py | cut -d'"' -f2)
+            TAG_REF="v${VERSION_FILE}"
+          fi
+          VERSION="${TAG_REF#v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Verificar se o .deb da tag existe no GitHub
         run: |
