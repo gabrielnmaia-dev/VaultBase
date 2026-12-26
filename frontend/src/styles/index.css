@@ -491,3 +491,49 @@ a:hover {
     scroll-behavior: auto !important;
   }
 }
+
+/* ----- Editor de nota (modo escrita, estilo bloco de notas) ----- */
+
+.note-editor {
+  width: 100%;
+  max-width: calc(90ch + 56px);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.note-editor header {
+  padding: 0 28px;
+}
+
+.note-editor textarea {
+  font-size: 15px;
+  line-height: 1.72;
+}
+
+.note-editor .markdown-body {
+  color: color-mix(in srgb, var(--vb-fg) 85%, transparent);
+  font-size: 15px;
+  line-height: 1.72;
+}
+
+.note-editor .markdown-body h1,
+.note-editor .markdown-body h2,
+.note-editor .markdown-body h3,
+.note-editor .markdown-body h4,
+.note-editor .markdown-body h5,
+.note-editor .markdown-body h6 {
+  color: var(--vb-fg);
+}
+
+.note-editor .markdown-body a {
+  color: var(--vb-accent);
+}
+
+.note-editor .markdown-body .wikilink {
+  color: var(--vb-accent);
+}
+
+.note-editor .markdown-body .wikilink-unresolved {
+  color: var(--vb-muted);
+}

@@ -99,6 +99,52 @@ def update_frontmatter(
     return f"---{eol}---{eol}{body}"
 
 
+def render_note(
+    raw_text: str | None,
+    *,
+    title: str,
+    tags: list[str],
+    body: str,
+    updates: Mapping[str, Any] | None = None,
+    unset: Iterable[str] = (),
+) -> str:
+    """Monta o Markdown completo de uma nota (frontmatter + corpo).
+
+    Preserva o YAML existente (comentários e ordem) ao atualizar, e define
+    sempre `title` e `tags` a partir do payload de escrita. Usado pela criação
+    e pela atualização de notas da API.
+    """
+    base = raw_text or ""
+    yaml_text, _old_body, eol, had_frontmatter = _split_frontmatter(base)
+    yaml = _make_yaml()
+
+    if yaml_text.strip():
+        loaded = yaml.load(yaml_text)
+        data = loaded if isinstance(loaded, CommentedMap) else CommentedMap()
+    else:
+        data = CommentedMap()
+
+    for key in unset:
+        data.pop(key, None)
+    for key, value in (updates or {}).items():
+        data[key] = _prepare_value(value)
+    data["title"] = title
+    data["tags"] = _prepare_value(list(tags))
+
+    dumped = _dump_yaml(yaml, data, line_ending=eol).rstrip("\r\n")
+    normalized_body = body.strip("\r\n")
+    if normalized_body:
+        normalized_body += eol
+
+    if dumped:
+        frontmatter = f"---{eol}{dumped}{eol}---{eol}"
+    elif had_frontmatter:
+        frontmatter = f"---{eol}---{eol}"
+    else:
+        frontmatter = ""
+    return frontmatter + normalized_body
+
+
 def load_yaml_roundtrip(raw_text: str) -> Any:
     """Carrega YAML usando ruamel.yaml em modo round-trip."""
     yaml = _make_yaml()

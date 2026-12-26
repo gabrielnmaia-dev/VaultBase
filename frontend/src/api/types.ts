@@ -24,6 +24,14 @@ export interface NotePropertiesPatch {
   unset?: string[];
 }
 
+export interface NoteUpdate {
+  title: string;
+  body: string;
+  tags?: string[];
+  set?: Record<string, unknown>;
+  unset?: string[];
+}
+
 export interface Backlink {
   path: string;
   title: string;

@@ -1,3 +1,4 @@
+import re
 import sqlite3
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -10,13 +11,24 @@ from app.core.vault import (
     atomic_write_text,
     compute_version,
     matches_etag,
+    rel_path_posix,
     resolve_note_path,
+    resolve_vault_folder,
 )
-from app.core.yaml_rt import update_frontmatter
+from app.core.yaml_rt import render_note, update_frontmatter
 
 
 class NoteNotFound(LookupError):
     """Nota não existe no índice."""
+
+
+class NoteAlreadyExists(FileExistsError):
+    """Já existe um arquivo de nota nesse caminho."""
+
+
+# Mesma lista usada para nomes de arquivo em databases: evita caracteres
+# inválidos no Windows e separadores de caminho no título.
+_UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 class PreconditionRequired(ValueError):
@@ -99,6 +111,91 @@ def get_note(conn: sqlite3.Connection, vault: Path, rel_path: str) -> dict:
         "props": props,
         "links": links,
     }
+
+
+def _filename_from_title(title: str) -> str:
+    safe = _UNSAFE_FILENAME_RE.sub("-", title).strip(" .")
+    return f"{safe or 'nota'}.md"
+
+
+def create_note(
+    conn: sqlite3.Connection,
+    vault: Path,
+    *,
+    title: str,
+    body: str,
+    tags: list[str],
+    path: str | None = None,
+    folder: str | None = None,
+) -> dict:
+    """Cria uma nota nova (nunca sobrescreve) e a indexa imediatamente."""
+    vault_resolved = Path(vault).resolve()
+    if path:
+        target = resolve_note_path(vault_resolved, path)
+    else:
+        folder_resolved = (
+            resolve_vault_folder(vault_resolved, folder) if folder else vault_resolved
+        )
+        folder_rel = (
+            folder_resolved.relative_to(vault_resolved).as_posix()
+            if folder_resolved != vault_resolved
+            else ""
+        )
+        rel = (
+            f"{folder_rel}/{_filename_from_title(title)}"
+            if folder_rel
+            else _filename_from_title(title)
+        )
+        target = resolve_note_path(vault_resolved, rel)
+
+    rel_path = rel_path_posix(vault_resolved, target)
+    if target.exists():
+        raise NoteAlreadyExists(rel_path)
+
+    text = render_note(None, title=title, tags=tags, body=body)
+    written_path = atomic_write_text(target, text)
+    index_note(conn, vault_resolved, written_path)
+    return get_note(conn, vault_resolved, rel_path)
+
+
+def update_note(
+    conn: sqlite3.Connection,
+    vault: Path,
+    rel_path: str,
+    *,
+    title: str,
+    body: str,
+    tags: list[str],
+    updates: Mapping[str, Any],
+    unset: Iterable[str],
+    if_match: str | None,
+) -> dict:
+    """Substitui título, corpo, tags e propriedades de uma nota existente."""
+    file_path = resolve_note_path(vault, rel_path)
+    if not file_path.is_file():
+        raise NoteNotFound(rel_path)
+    if not if_match:
+        raise PreconditionRequired("cabeçalho If-Match é obrigatório")
+
+    raw_bytes = file_path.read_bytes()
+    current_version = compute_version(raw_bytes)
+    if not matches_etag(if_match, current_version):
+        raise VersionConflict(
+            "a nota foi alterada no disco; recarregue antes de salvar"
+        )
+
+    raw_text = raw_bytes.decode("utf-8")
+    updated_text = render_note(
+        raw_text,
+        title=title,
+        tags=tags,
+        body=body,
+        updates=updates,
+        unset=unset,
+    )
+    written_path = atomic_write_text(file_path, updated_text)
+    index_note(conn, vault, written_path)
+    return get_note(conn, vault, rel_path)
 
 
 def patch_note_properties(

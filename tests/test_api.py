@@ -168,3 +168,107 @@ def test_rebuild_is_idempotent_and_reflects_edits(client, vault):
     (vault / "alvo.md").unlink()
     assert client.post("/index/rebuild").status_code == 200
     assert [note["path"] for note in client.get("/notes").json()] == ["nota.md"]
+
+
+def test_create_note_and_reject_duplicate(client, vault):
+    created = client.post(
+        "/notes",
+        json={
+            "title": "Nova nota",
+            "body": "Olá [[Alvo]]",
+            "tags": ["novo", "teste"],
+            "folder": "Pasta",
+        },
+    )
+    assert created.status_code == 201
+    detail = created.json()
+    assert detail["path"] == "Pasta/Nova nota.md"
+    assert detail["title"] == "Nova nota"
+    assert detail["tags"] == ["novo", "teste"]
+    assert detail["props"] == {}
+    assert detail["links"] == ["Alvo"]
+    assert (vault / "Pasta" / "Nova nota.md").is_file()
+
+    # Caminho explícito também funciona; duplicado nunca sobrescreve.
+    explicit = client.post(
+        "/notes",
+        json={"title": "Outra", "body": "x", "path": "sub/outra.md"},
+    )
+    assert explicit.status_code == 201
+    assert explicit.json()["path"] == "sub/outra.md"
+
+    duplicate = client.post("/notes", json={"title": "Outra", "path": "sub/outra.md"})
+    assert duplicate.status_code == 409
+    assert "x" in (vault / "sub" / "outra.md").read_text(encoding="utf-8")
+
+
+def test_create_note_rejects_unsafe_path(client):
+    response = client.post(
+        "/notes",
+        json={"title": "Fora", "body": "", "path": "../fora.md"},
+    )
+    assert response.status_code == 400
+
+
+def test_update_note_with_version_check(client, vault):
+    detail = client.get("/notes/nota.md").json()
+    version = detail["version"]
+
+    missing = client.put(
+        "/notes/nota.md",
+        json={"title": "Minha nota", "body": "novo", "tags": ["dev"]},
+    )
+    assert missing.status_code == 428
+
+    stale = client.put(
+        "/notes/nota.md",
+        headers={"If-Match": '"0000000000000000"'},
+        json={"title": "Minha nota", "body": "novo", "tags": ["dev"]},
+    )
+    assert stale.status_code == 412
+
+    updated = client.put(
+        "/notes/nota.md",
+        headers={"If-Match": f'"{version}"'},
+        json={
+            "title": "Título novo",
+            "body": "Corpo novo [[Alvo]]",
+            "tags": ["dev", "novo"],
+            "set": {"status": "feito", "prioridade": 2},
+            "unset": [],
+        },
+    )
+    assert updated.status_code == 200
+    body = updated.json()
+    assert body["title"] == "Título novo"
+    assert body["body"] == "Corpo novo [[Alvo]]"
+    assert body["tags"] == ["dev", "novo"]
+    assert body["props"]["status"] == "feito"
+    assert body["props"]["prioridade"] == "2"
+    assert body["version"] != version
+    assert updated.headers.get("etag") == f'"{body["version"]}"'
+
+    raw = (vault / "nota.md").read_text(encoding="utf-8")
+    assert "título" not in raw.lower() or "Título novo" in raw
+    assert "Corpo novo [[Alvo]]" in raw
+
+    # Remoção de propriedade e nota inexistente.
+    removed = client.put(
+        "/notes/nota.md",
+        headers={"If-Match": f'"{body["version"]}"'},
+        json={
+            "title": "Título novo",
+            "body": "Corpo novo [[Alvo]]",
+            "tags": ["dev", "novo"],
+            "unset": ["prioridade"],
+        },
+    )
+    assert removed.status_code == 200
+    assert "prioridade" not in removed.json()["props"]
+
+    not_found = client.put(
+        "/notes/nao-existe.md",
+        headers={"If-Match": '"abc"'},
+        json={"title": "x", "body": "", "tags": []},
+    )
+    assert not_found.status_code == 404

@@ -20,6 +20,7 @@ import type {
   NoteDetail,
   NotePropertiesPatch,
   NoteSummary,
+  NoteUpdate,
   RebuildResponse,
   SearchHit,
   SortRule,
@@ -228,6 +229,21 @@ export function patchNoteProperties(
 ): Promise<NoteDetail> {
   return request<NoteDetail>(`/notes/${encodeNotePath(path)}/properties`, {
     method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'If-Match': `"${ifMatch.replace(/^"|"$/g, '')}"`,
+    },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function updateNote(
+  path: string,
+  patch: NoteUpdate,
+  ifMatch: string,
+): Promise<NoteDetail> {
+  return request<NoteDetail>(`/notes/${encodeNotePath(path)}`, {
+    method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       'If-Match': `"${ifMatch.replace(/^"|"$/g, '')}"`,

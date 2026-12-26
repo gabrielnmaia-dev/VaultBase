@@ -29,6 +29,22 @@ class NotePropertiesPatch(BaseModel):
     unset: list[str] = Field(default_factory=list)
 
 
+class NoteCreate(BaseModel):
+    title: str
+    body: str = ""
+    tags: list[str] = Field(default_factory=list)
+    path: str | None = None
+    folder: str | None = None
+
+
+class NoteUpdate(BaseModel):
+    title: str
+    body: str
+    tags: list[str] = Field(default_factory=list)
+    set: dict[str, Any] = Field(default_factory=dict)
+    unset: list[str] = Field(default_factory=list)
+
+
 class Backlink(BaseModel):
     path: str
     title: str
