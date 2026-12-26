@@ -56,7 +56,7 @@ export function CreateNoteDialog({ open, onOpenChange }: CreateNoteDialogProps) 
     mutationFn: (variables: CreateNoteVariables) =>
       createNote({
         title: variables.title,
-        folder: variables.folder || null,
+        folder: variables.folder || undefined,
         body: variables.body,
         tags: variables.tags,
       }),
