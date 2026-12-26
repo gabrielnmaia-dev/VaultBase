@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ChevronRight,
   MoreHorizontal,
+  Network,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -12,6 +13,7 @@ import { TrashNoteDialog } from './TrashNoteDialog';
 
 import { databasesQueryOptions, notesQueryOptions } from '../../api/queryKeys';
 import type { Route } from '../../app/router';
+import { navigateToGraph } from '../../app/router';
 import { useLayout } from '../../app/useLayout';
 import { copyText, wikilinkForPath } from '../../lib/clipboard';
 import { baseName, notePathSegments } from '../../lib/file-tree';
@@ -180,6 +182,12 @@ export function NavBar({ route }: NavBarProps) {
         disabled={!canGoForward}
         onClick={goForward}
         icon={<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />}
+      />
+
+      <IconButton
+        label="Abrir grafo"
+        onClick={() => navigateToGraph()}
+        icon={<Network size={16} strokeWidth={1.75} aria-hidden="true" />}
       />
 
       <div
