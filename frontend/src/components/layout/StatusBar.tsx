@@ -4,6 +4,7 @@ import { getHealth } from '../../api/client';
 import { noteQueryOptions } from '../../api/queryKeys';
 import type { Route } from '../../app/router';
 import { useUpdateCheck } from '../../features/notes/useUpdateCheck';
+import { useSaveStatus } from '../../lib/save-status';
 import { countText } from '../../lib/text-stats';
 
 interface StatusBarProps {
@@ -40,11 +41,22 @@ export function StatusBar({ route }: StatusBarProps) {
       ? 'API local respondendo.'
       : 'Verificando a API local…';
 
+  const editorStatus = useSaveStatus(notePath);
   let saveLabel: string | null = null;
   if (notePath) {
     if (noteQuery.isError) saveLabel = 'Não salvo';
     else if (noteQuery.isPending) saveLabel = 'Carregando…';
-    else saveLabel = 'Salvo';
+    else
+      saveLabel =
+        editorStatus === 'saving'
+          ? 'Salvando…'
+          : editorStatus === 'dirty'
+            ? 'Alterações pendentes'
+            : editorStatus === 'conflict'
+              ? 'Conflito de versão'
+              : editorStatus === 'error'
+                ? 'Não salvo'
+                : 'Salvo';
   }
 
   return (

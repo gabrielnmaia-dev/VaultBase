@@ -53,6 +53,13 @@ CREATE TABLE IF NOT EXISTS databases (
     updated_at REAL NOT NULL
 );
 
+-- Metadados pequenos do índice (ex.: último rebuild). Tabela aditiva não
+-- exige bump de SCHEMA_VERSION: é criada com IF NOT EXISTS em todo init.
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_tags_tag ON tags(tag);
 CREATE INDEX IF NOT EXISTS idx_props_key_text ON props(key, value_text);
 CREATE INDEX IF NOT EXISTS idx_props_key_num ON props(key, value_num);
@@ -128,3 +135,19 @@ def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO meta (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (key, value),
+        )
+
+
+def get_meta(conn: sqlite3.Connection) -> dict[str, str]:
+    rows = conn.execute("SELECT key, value FROM meta").fetchall()
+    return {row["key"]: row["value"] for row in rows}

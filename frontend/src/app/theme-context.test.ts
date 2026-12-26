@@ -11,6 +11,8 @@ describe('parseThemeMode', () => {
     expect(parseThemeMode('light')).toBe('light');
     expect(parseThemeMode('sepia')).toBe('light');
     expect(parseThemeMode('system')).toBe('system');
+    expect(parseThemeMode('hackthebox')).toBe('hackthebox');
+    expect(parseThemeMode('hack-the-box')).toBe('hackthebox');
     expect(parseThemeMode('desconhecido')).toBe('dark');
   });
 });

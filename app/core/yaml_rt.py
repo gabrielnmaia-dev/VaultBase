@@ -69,6 +69,13 @@ def _split_frontmatter(raw_text: str) -> tuple[str, str, str, bool]:
     return "", raw_text, eol, False
 
 
+def split_note_document(raw_text: str) -> tuple[str, str]:
+    """Separa o prefixo exato (frontmatter, se houver) do corpo Markdown."""
+    _yaml_text, body, _eol, _had_frontmatter = _split_frontmatter(raw_text)
+    prefix = raw_text[: len(raw_text) - len(body)]
+    return prefix, body
+
+
 def update_frontmatter(
     raw_text: str,
     updates: Mapping[str, Any],

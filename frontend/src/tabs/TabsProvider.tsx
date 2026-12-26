@@ -9,12 +9,14 @@ import {
   activeTarget,
   canGoBack as canGoBackIn,
   canGoForward as canGoForwardIn,
+  closeNoteTabs as closeNoteTabsIn,
   closeOtherTabs as closeOtherTabsIn,
   closeTab as closeTabIn,
   createTabsState,
   goBack as goBackIn,
   goForward as goForwardIn,
   openTarget as openTargetIn,
+  renamePathInTabs,
   reorderTabs as reorderTabsIn,
   tabsStateForRoute,
   targetToHash,
@@ -101,6 +103,24 @@ export function TabsProvider({
     [state, commit],
   );
 
+  const renamePath = useCallback(
+    (fromPath: string, toPath: string) => {
+      commit(renamePathInTabs(state, fromPath, toPath), false);
+      if (activeTarget(renamePathInTabs(state, fromPath, toPath)).kind === 'note') {
+        const hash = targetToHash(activeTarget(renamePathInTabs(state, fromPath, toPath)));
+        if (window.location.hash !== hash) navigateTo(hash);
+      }
+    },
+    [state, commit],
+  );
+
+  const closeNoteTabs = useCallback(
+    (path: string) => {
+      commit(closeNoteTabsIn(state, path));
+    },
+    [state, commit],
+  );
+
   const goBack = useCallback(() => {
     commit(goBackIn(state));
   }, [state, commit]);
@@ -118,6 +138,8 @@ export function TabsProvider({
       closeTab,
       closeOtherTabs,
       reorderTabs,
+      renamePath,
+      closeNoteTabs,
       goBack,
       goForward,
       canGoBack: canGoBackIn(state),
@@ -130,6 +152,8 @@ export function TabsProvider({
       closeTab,
       closeOtherTabs,
       reorderTabs,
+      renamePath,
+      closeNoteTabs,
       goBack,
       goForward,
     ],

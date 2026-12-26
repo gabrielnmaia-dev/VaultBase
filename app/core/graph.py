@@ -55,6 +55,17 @@ def _resolve_target(
     return min(candidates, key=lambda path: (len(path), path))
 
 
+def build_target_resolver(conn: sqlite3.Connection):
+    """Retorna um resolvedor alvo -> path usando a mesma regra determinística."""
+    notes = conn.execute("SELECT path, stem FROM notes ORDER BY path").fetchall()
+    by_stem, by_suffix = _build_index(notes)
+
+    def resolve(target: str) -> str | None:
+        return _resolve_target(_normalize_target(target), by_stem, by_suffix)
+
+    return resolve
+
+
 def resolve_links(conn: sqlite3.Connection) -> list[ResolvedLink]:
     """Carrega notas e links em lote e resolve cada alvo para uma nota atual."""
     notes = conn.execute("SELECT path, stem FROM notes ORDER BY path").fetchall()

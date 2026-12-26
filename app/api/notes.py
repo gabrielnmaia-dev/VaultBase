@@ -2,11 +2,14 @@ from fastapi import APIRouter, Header, HTTPException, Response
 
 from app.api.schemas import (
     Backlink,
+    MoveNoteRequest,
     NoteCreate,
     NoteDetail,
+    NoteMoveResponse,
     NotePropertiesPatch,
     NoteSummary,
     NoteUpdate,
+    TrashResponse,
 )
 from app.core.vault import UnsafePathError
 from app.deps import DbConn, VaultPath
@@ -107,6 +110,62 @@ def patch_note_properties(
         raise HTTPException(status_code=412, detail=str(exc)) from exc
     response.headers["ETag"] = f'"{detail["version"]}"'
     return detail
+
+
+@router.post("/{path:path}/move", response_model=NoteMoveResponse)
+def move_note(
+    path: str,
+    payload: MoveNoteRequest,
+    response: Response,
+    conn: DbConn,
+    vault: VaultPath,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+) -> dict:
+    try:
+        result = notes.move_note(
+            conn,
+            vault,
+            path,
+            new_path=payload.new_path,
+            dry_run=payload.dry_run,
+            update_links=payload.update_links,
+            new_title=payload.new_title,
+            if_match=if_match,
+        )
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except notes.InvalidMoveTarget as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except notes.NoteNotFound as exc:
+        raise HTTPException(status_code=404, detail="nota não encontrada") from exc
+    except notes.NoteAlreadyExists as exc:
+        raise HTTPException(status_code=409, detail="nota já existe") from exc
+    except notes.PreconditionRequired as exc:
+        raise HTTPException(status_code=428, detail=str(exc)) from exc
+    except notes.VersionConflict as exc:
+        raise HTTPException(status_code=412, detail=str(exc)) from exc
+    if result["note"] is not None:
+        response.headers["ETag"] = f'"{result["note"]["version"]}"'
+    return result
+
+
+@router.delete("/{path:path}", response_model=TrashResponse)
+def delete_note(
+    path: str,
+    conn: DbConn,
+    vault: VaultPath,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+) -> dict:
+    try:
+        return notes.delete_note(conn, vault, path, if_match=if_match)
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except notes.NoteNotFound as exc:
+        raise HTTPException(status_code=404, detail="nota não encontrada") from exc
+    except notes.PreconditionRequired as exc:
+        raise HTTPException(status_code=428, detail=str(exc)) from exc
+    except notes.VersionConflict as exc:
+        raise HTTPException(status_code=412, detail=str(exc)) from exc
 
 
 @router.get("/{path:path}/backlinks", response_model=list[Backlink])

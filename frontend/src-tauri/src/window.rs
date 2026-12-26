@@ -44,6 +44,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 fn setup_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let open_vault = MenuItem::with_id(
         app,
@@ -52,16 +53,66 @@ fn setup_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         true,
         Some("CmdOrCtrl+Shift+O"),
     )?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let quit = PredefinedMenuItem::quit(app, None)?;
-    let file = Submenu::with_items(app, "Arquivo", true, &[&open_vault, &separator, &quit])?;
-    let menu = Menu::with_items(app, &[&file])?;
+    let app_menu = Submenu::with_items(
+        app,
+        "VaultBase",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, Some("Sobre o VaultBase"), None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &open_vault,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, Some("Serviços"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, Some("Ocultar VaultBase"))?,
+            &PredefinedMenuItem::hide_others(app, Some("Ocultar outros"))?,
+            &PredefinedMenuItem::show_all(app, Some("Mostrar tudo"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, Some("Encerrar VaultBase"))?,
+        ],
+    )?;
+    let edit_menu = Submenu::with_items(
+        app,
+        "Editar",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, Some("Desfazer"))?,
+            &PredefinedMenuItem::redo(app, Some("Refazer"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, Some("Cortar"))?,
+            &PredefinedMenuItem::copy(app, Some("Copiar"))?,
+            &PredefinedMenuItem::paste(app, Some("Colar"))?,
+            &PredefinedMenuItem::select_all(app, Some("Selecionar tudo"))?,
+        ],
+    )?;
+    let view_menu = Submenu::with_items(
+        app,
+        "Visualizar",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, Some("Tela cheia"))?],
+    )?;
+    let window_menu = Submenu::with_items(
+        app,
+        "Janela",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, Some("Minimizar"))?,
+            &PredefinedMenuItem::close_window(app, Some("Fechar janela"))?,
+        ],
+    )?;
+    let menu = Menu::with_items(app, &[&app_menu, &edit_menu, &view_menu, &window_menu])?;
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         if event.id() == OPEN_VAULT_ID {
             let _ = app.emit("open-vault-requested", ());
         }
     });
+    Ok(())
+}
+
+/// Linux e Windows usam só a decoração nativa da janela, sem menu nativo.
+#[cfg(not(target_os = "macos"))]
+fn setup_menu(_app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 

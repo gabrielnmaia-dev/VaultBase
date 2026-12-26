@@ -207,3 +207,54 @@ export interface DatabaseRowCreate {
   template?: string | null;
   view?: string | null;
 }
+
+export interface FolderCreate {
+  path: string;
+}
+
+export interface FolderCreated {
+  path: string;
+}
+
+export interface LinkUpdate {
+  path: string;
+  title: string;
+  replacements: number;
+}
+
+export interface NoteMoveRequest {
+  new_path: string;
+  dry_run?: boolean;
+  update_links?: boolean;
+  new_title?: string | null;
+}
+
+export interface NoteMoveResponse {
+  dry_run: boolean;
+  from_path: string;
+  to_path: string;
+  updated_links: LinkUpdate[];
+  note: NoteDetail | null;
+}
+
+export interface NoteTrashResponse {
+  status: string;
+  from_path: string;
+  trash_path: string;
+}
+
+export interface IndexStatus {
+  vault_path: string;
+  note_count: number;
+  folder_count: number;
+  database_count: number;
+  tag_count: number;
+  link_count: number;
+  last_rebuild_at: number | null;
+  last_rebuild_ok: boolean;
+}
+
+export interface IndexClearResponse {
+  status: string;
+  note_count: number;
+}

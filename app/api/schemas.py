@@ -50,6 +50,57 @@ class Backlink(BaseModel):
     title: str
 
 
+class MoveNoteRequest(BaseModel):
+    new_path: str
+    dry_run: bool = False
+    update_links: bool = True
+    new_title: str | None = None
+
+
+class LinkUpdate(BaseModel):
+    path: str
+    title: str
+    replacements: int
+
+
+class NoteMoveResponse(BaseModel):
+    dry_run: bool
+    from_path: str
+    to_path: str
+    updated_links: list[LinkUpdate]
+    note: NoteDetail | None
+
+
+class TrashResponse(BaseModel):
+    status: str
+    from_path: str
+    trash_path: str
+
+
+class FolderCreate(BaseModel):
+    path: str
+
+
+class FolderResponse(BaseModel):
+    path: str
+
+
+class IndexStatus(BaseModel):
+    vault_path: str
+    note_count: int
+    folder_count: int
+    database_count: int
+    tag_count: int
+    link_count: int
+    last_rebuild_at: float | None
+    last_rebuild_ok: bool
+
+
+class IndexResetResponse(BaseModel):
+    status: str
+    note_count: int
+
+
 class VersionCheck(BaseModel):
     current: str
     latest: str

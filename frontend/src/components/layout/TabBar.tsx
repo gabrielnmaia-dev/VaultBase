@@ -5,7 +5,6 @@ import {
   FileText,
   List,
   Network,
-  PanelLeftClose,
   PanelLeftOpen,
   PanelRight,
   Plus,
@@ -22,6 +21,7 @@ import { CreateDatabaseDialog } from '../../features/databases/CreateDatabaseDia
 import { baseName } from '../../lib/file-tree';
 import { useTabs } from '../../tabs/useTabs';
 import type { Tab } from '../../tabs/tabsState';
+import { IconButton } from '../ui/IconButton';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { NewNoteDialog } from './NewNoteDialog';
 
@@ -158,44 +158,25 @@ export function TabBar({
 
   return (
     <header className="tabbar">
-      <div className="flex shrink-0 items-center gap-0.5 border-r border-border px-1">
-        <button
-          type="button"
-          aria-label="Abrir barra lateral"
-          title="Abrir barra lateral"
+      <div className="tabbar-sidebar-controls flex shrink-0 items-center gap-0.5 border-r border-border px-1">
+        <IconButton
+          label="Abrir barra lateral"
+          icon={<List size={16} strokeWidth={1.75} aria-hidden="true" />}
           onClick={onOpenSidebarMobile}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg min-[901px]:hidden"
-        >
-          <List size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label={
-            layout.sidebarCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'
-          }
-          title={
-            layout.sidebarCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'
-          }
-          onClick={() => {
-            onToggleSidebarDesktop();
-          }}
-          className="hidden h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg min-[901px]:inline-flex"
-        >
-          {layout.sidebarCollapsed ? (
-            <PanelLeftOpen size={16} strokeWidth={1.75} aria-hidden="true" />
-          ) : (
-            <PanelLeftClose size={16} strokeWidth={1.75} aria-hidden="true" />
-          )}
-        </button>
+          className="mobile-only"
+        />
+        {layout.sidebarCollapsed ? (
+          <IconButton
+            label="Expandir barra lateral"
+            icon={<PanelLeftOpen size={16} strokeWidth={1.75} aria-hidden="true" />}
+            onClick={onToggleSidebarDesktop}
+            className="desktop-only"
+          />
+        ) : null}
       </div>
 
       <div role="tablist" aria-label="Abas abertas" className="tabbar-tabs">
-        {state.tabs.length === 0 ? (
-          <span className="flex items-center px-3 text-xs text-subtle">
-            Nenhuma aba aberta
-          </span>
-        ) : (
-          state.tabs.map((tab) => {
+        {state.tabs.map((tab) => {
             const title = titleFor(tab);
             const active = tab.id === state.activeId;
             return (
@@ -252,16 +233,15 @@ export function TabBar({
                 </button>
               </div>
             );
-          })
-        )}
+          })}
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5 border-l border-border px-1">
+      <div className="tabbar-controls shrink-0">
         <Menu
           label="Nova aba"
           title="Nova aba"
           trigger={<Plus size={16} strokeWidth={1.75} aria-hidden="true" />}
-          triggerClassName="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg"
+          triggerClassName="icon-button"
           items={plusItems}
         />
         <Menu
@@ -269,22 +249,17 @@ export function TabBar({
           title="Abas abertas"
           align="end"
           trigger={<ChevronDown size={15} strokeWidth={1.75} aria-hidden="true" />}
-          triggerClassName="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg"
+          triggerClassName="icon-button"
           items={tabListItems}
           menuClassName="max-h-80 overflow-y-auto min-w-52"
         />
-        <button
-          type="button"
-          aria-label="Alternar painel direito"
-          title="Alternar painel direito"
+        <IconButton
+          label="Alternar painel direito"
+          icon={<PanelRight size={16} strokeWidth={1.75} aria-hidden="true" />}
+          active={layout.rightPanelOpen}
           aria-pressed={layout.rightPanelOpen}
           onClick={onToggleRightPanel}
-          className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-hover hover:text-fg ${
-            layout.rightPanelOpen ? 'bg-active text-fg' : 'text-muted'
-          }`}
-        >
-          <PanelRight size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        />
       </div>
 
       {newNoteOpen ? <NewNoteDialog onClose={() => setNewNoteOpen(false)} /> : null}

@@ -1,11 +1,14 @@
+import os
 import re
 import sqlite3
+import time
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from app.core.graph import resolve_links
-from app.core.indexer import index_note
+from app.core.graph import build_target_resolver, resolve_links
+from app.core.indexer import index_note, remove_note
+from app.core.parser import CODE_FENCE_RE, INLINE_CODE_RE
 from app.core.props import format_prop_for_note_detail
 from app.core.vault import (
     atomic_write_text,
@@ -15,7 +18,7 @@ from app.core.vault import (
     resolve_note_path,
     resolve_vault_folder,
 )
-from app.core.yaml_rt import render_note, update_frontmatter
+from app.core.yaml_rt import render_note, split_note_document, update_frontmatter
 
 
 class NoteNotFound(LookupError):
@@ -247,3 +250,219 @@ def get_backlinks(conn: sqlite3.Connection, vault: Path, rel_path: str) -> list[
         for row in conn.execute("SELECT path, title FROM notes ORDER BY path")
         if row["path"] in sources
     ]
+
+
+# Mesmas regras do parser: ignora embeds e trechos de código; preserva o
+# restante do wikilink (alias e seção) ao trocar apenas o alvo.
+_CODE_SPANS_RE = re.compile(f"{CODE_FENCE_RE.pattern}|{INLINE_CODE_RE.pattern}")
+_WIKILINK_FULL_RE = re.compile(r"(?<!!)\[\[([^\]|#\n]+)((?:[|#][^\]\n]*)?\]\])")
+
+
+def _rewrite_link_segment(
+    segment: str,
+    resolver: Any,
+    target_rel: str,
+    new_target: str,
+) -> tuple[str, int]:
+    count = 0
+
+    def replace(match: re.Match[str]) -> str:
+        nonlocal count
+        if resolver(match.group(1).strip()) != target_rel:
+            return match.group(0)
+        count += 1
+        return f"[[{new_target}{match.group(2)}"
+
+    return _WIKILINK_FULL_RE.sub(replace, segment), count
+
+
+def _rewrite_body_links(
+    body: str,
+    resolver: Any,
+    target_rel: str,
+    new_target: str,
+) -> tuple[str, int]:
+    """Reescreve links no corpo fora de code fences/crases inline."""
+    parts: list[str] = []
+    total = 0
+    position = 0
+    for code_span in _CODE_SPANS_RE.finditer(body):
+        rewritten, count = _rewrite_link_segment(
+            body[position : code_span.start()], resolver, target_rel, new_target
+        )
+        parts.append(rewritten)
+        total += count
+        parts.append(code_span.group(0))
+        position = code_span.end()
+    rewritten, count = _rewrite_link_segment(
+        body[position:], resolver, target_rel, new_target
+    )
+    parts.append(rewritten)
+    total += count
+    return "".join(parts), total
+
+
+class InvalidMoveTarget(ValueError):
+    """Destino de movimentação inválido (ex.: igual à origem)."""
+
+
+def move_note(
+    conn: sqlite3.Connection,
+    vault: Path,
+    rel_path: str,
+    *,
+    new_path: str,
+    dry_run: bool,
+    update_links: bool,
+    new_title: str | None,
+    if_match: str | None,
+) -> dict:
+    """Move uma nota e, opcionalmente, reescreve links que apontavam para ela."""
+    vault_resolved = Path(vault).resolve()
+    source_file = resolve_note_path(vault_resolved, rel_path)
+    if not source_file.is_file():
+        raise NoteNotFound(rel_path)
+    from_rel = rel_path_posix(vault_resolved, source_file)
+
+    dest_file = resolve_note_path(vault_resolved, new_path)
+    to_rel = rel_path_posix(vault_resolved, dest_file)
+    if dest_file == source_file:
+        raise InvalidMoveTarget("o novo caminho deve ser diferente do atual")
+    if dest_file.exists():
+        raise NoteAlreadyExists(to_rel)
+
+    if not if_match:
+        raise PreconditionRequired("cabeçalho If-Match é obrigatório")
+    raw_bytes = source_file.read_bytes()
+    if not matches_etag(if_match, compute_version(raw_bytes)):
+        raise VersionConflict(
+            "a nota foi alterada no disco; recarregue antes de mover"
+        )
+    raw_text = raw_bytes.decode("utf-8")
+
+    target_without_ext = (
+        to_rel[:-3] if to_rel.lower().endswith(".md") else to_rel
+    )
+    titles = {
+        row["path"]: row["title"]
+        for row in conn.execute("SELECT path, title FROM notes")
+    }
+    overrides: dict[str, str] = {}
+    updated_links: list[dict] = []
+
+    if update_links:
+        resolver = build_target_resolver(conn)
+        resolved = resolve_links(conn)
+        affected = sorted(
+            {
+                link.source
+                for link in resolved
+                if link.target_path == from_rel
+            }
+        )
+        for note_rel in affected:
+            note_file = resolve_note_path(vault_resolved, note_rel)
+            if not note_file.is_file():
+                continue
+            original = note_file.read_text(encoding="utf-8")
+            prefix, body = split_note_document(original)
+            new_body, replacements = _rewrite_body_links(
+                body, resolver, from_rel, target_without_ext
+            )
+            if replacements == 0:
+                continue
+            overrides[note_rel] = prefix + new_body
+            updated_links.append(
+                {
+                    "path": note_rel,
+                    "title": titles.get(note_rel, Path(note_rel).stem),
+                    "replacements": replacements,
+                }
+            )
+
+    title_update = (
+        new_title.strip() if new_title and new_title.strip() else None
+    )
+    if title_update is not None:
+        source_content = overrides.get(from_rel, raw_text)
+        overrides[from_rel] = update_frontmatter(
+            source_content, {"title": title_update}
+        )
+
+    if dry_run:
+        return {
+            "dry_run": True,
+            "from_path": from_rel,
+            "to_path": to_rel,
+            "updated_links": updated_links,
+            "note": None,
+        }
+
+    # Outras notas alteradas: grava atomicamente e reindexa cada uma.
+    for note_rel, content in overrides.items():
+        if note_rel == from_rel:
+            continue
+        note_file = resolve_note_path(vault_resolved, note_rel)
+        written = atomic_write_text(note_file, content)
+        index_note(conn, vault_resolved, written)
+
+    source_content = overrides.get(from_rel, raw_text)
+    if from_rel in overrides:
+        atomic_write_text(source_file, source_content)
+    dest_file.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(source_file, dest_file)
+
+    # Remove o caminho antigo antes de indexar o novo para não duplicar.
+    remove_note(conn, from_rel)
+    index_note(conn, vault_resolved, dest_file)
+
+    return {
+        "dry_run": False,
+        "from_path": from_rel,
+        "to_path": to_rel,
+        "updated_links": updated_links,
+        "note": get_note(conn, vault_resolved, to_rel),
+    }
+
+
+def delete_note(
+    conn: sqlite3.Connection,
+    vault: Path,
+    rel_path: str,
+    *,
+    if_match: str | None,
+) -> dict:
+    """Move a nota para .trash/ (operação explícita) e remove do índice."""
+    vault_resolved = Path(vault).resolve()
+    source_file = resolve_note_path(vault_resolved, rel_path)
+    if not source_file.is_file():
+        raise NoteNotFound(rel_path)
+    from_rel = rel_path_posix(vault_resolved, source_file)
+
+    if not if_match:
+        raise PreconditionRequired("cabeçalho If-Match é obrigatório")
+    raw_bytes = source_file.read_bytes()
+    if not matches_etag(if_match, compute_version(raw_bytes)):
+        raise VersionConflict(
+            "a nota foi alterada no disco; recarregue antes de excluir"
+        )
+
+    trash_dir = vault_resolved / ".trash"
+    trash_dir.mkdir(parents=True, exist_ok=True)
+    base_name = source_file.name
+    trash_file = trash_dir / base_name
+    if trash_file.exists():
+        stem = source_file.stem
+        suffix = source_file.suffix
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        candidate = trash_dir / f"{stem}-{stamp}{suffix}"
+        counter = 1
+        while candidate.exists():
+            candidate = trash_dir / f"{stem}-{stamp}-{counter}{suffix}"
+            counter += 1
+        trash_file = candidate
+
+    os.replace(source_file, trash_file)
+    remove_note(conn, from_rel)
+    trash_rel = trash_file.relative_to(vault_resolved).as_posix()
+    return {"status": "ok", "from_path": from_rel, "trash_path": trash_rel}

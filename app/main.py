@@ -8,11 +8,11 @@ from fastapi import FastAPI
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config
-from app.api import databases, graph, health, index, notes, search, tags
-from app.core.db import get_conn, init_schema
-from app.core.indexer import index_vault
+from app.api import databases, folders, graph, health, index, notes, search, tags
+from app.core.db import get_conn
 from app.core.watcher import VaultEventHandler, make_observer
 from app.security import add_token_authentication
+from app.services import indexing
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +28,7 @@ def build_lifespan(
         # Fonte da verdade é a vault: ao subir, o índice é reconstruído.
         conn = get_conn(db_path)
         try:
-            init_schema(conn)
-            index_vault(conn, vault_path)
+            indexing.rebuild(conn, vault_path)
         finally:
             conn.close()
 
@@ -98,6 +97,7 @@ def create_app(
 
     app.include_router(health.router)
     app.include_router(notes.router)
+    app.include_router(folders.router)
     app.include_router(tags.router)
     app.include_router(index.router)
     app.include_router(search.router)

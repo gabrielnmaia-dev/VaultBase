@@ -20,10 +20,12 @@ function compareNodes(a: TreeNode, b: TreeNode): number {
   return left.localeCompare(right, 'pt-BR', { sensitivity: 'base' });
 }
 
-function sortTree(nodes: TreeNode[]): TreeNode[] {
-  nodes.sort(compareNodes);
+export type SortOrder = 'asc' | 'desc';
+
+function sortTree(nodes: TreeNode[], order: SortOrder): TreeNode[] {
+  nodes.sort((a, b) => (order === 'asc' ? 1 : -1) * compareNodes(a, b));
   for (const node of nodes) {
-    if (node.kind === 'folder') sortTree(node.children);
+    if (node.kind === 'folder') sortTree(node.children, order);
   }
   return nodes;
 }
@@ -32,36 +34,53 @@ function sortTree(nodes: TreeNode[]): TreeNode[] {
  * Monta a árvore de pastas/notas a partir dos caminhos de `/notes`.
  * Pastas vazias não aparecem (o backend ainda não lista pastas; ver gaps).
  */
-export function buildFileTree(notes: { path: string; title: string }[]): TreeNode[] {
+export function buildFileTree(
+  notes: { path: string; title: string }[],
+  order: SortOrder = 'asc',
+  extraFolders: string[] = [],
+): TreeNode[] {
   const root: TreeNode[] = [];
   const folders = new Map<string, TreeFolder>();
+
+  const ensureFolder = (folderPath: string): TreeFolder => {
+    const existing = folders.get(folderPath);
+    if (existing) return existing;
+    const segments = folderPath.split('/').filter(Boolean);
+    const name = segments[segments.length - 1] ?? folderPath;
+    const parentPath = segments.slice(0, -1).join('/');
+    const folder: TreeFolder = { kind: 'folder', path: folderPath, name, children: [] };
+    folders.set(folderPath, folder);
+    if (parentPath) ensureFolder(parentPath).children.push(folder);
+    else root.push(folder);
+    return folder;
+  };
+
+  for (const folderPath of extraFolders) {
+    const cleaned = folderPath.replace(/^\/+|\/+$/g, '');
+    if (cleaned) ensureFolder(cleaned);
+  }
 
   for (const note of notes) {
     const segments = note.path.split('/').filter(Boolean);
     const fileName = segments.pop();
     if (!fileName) continue;
 
-    let parentChildren = root;
+    let parent: TreeFolder | null = null;
     let folderPath = '';
     for (const segment of segments) {
       folderPath = folderPath ? `${folderPath}/${segment}` : segment;
-      let folder = folders.get(folderPath);
-      if (!folder) {
-        folder = { kind: 'folder', path: folderPath, name: segment, children: [] };
-        folders.set(folderPath, folder);
-        parentChildren.push(folder);
-      }
-      parentChildren = folder.children;
+      parent = ensureFolder(folderPath);
     }
-
-    parentChildren.push({
+    const noteNode: TreeNote = {
       kind: 'note',
       path: note.path,
       title: note.title || fileName.replace(/\.md$/i, ''),
-    });
+    };
+    if (parent) parent.children.push(noteNode);
+    else root.push(noteNode);
   }
 
-  return sortTree(root);
+  return sortTree(root, order);
 }
 
 export function collectFolderPaths(nodes: TreeNode[]): string[] {

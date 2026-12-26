@@ -5,7 +5,10 @@ import {
   ChevronRight,
   MoreHorizontal,
 } from 'lucide-react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { RenameNoteDialog } from './RenameNoteDialog';
+import { TrashNoteDialog } from './TrashNoteDialog';
 
 import { databasesQueryOptions, notesQueryOptions } from '../../api/queryKeys';
 import type { Route } from '../../app/router';
@@ -13,13 +16,10 @@ import { useLayout } from '../../app/useLayout';
 import { copyText, wikilinkForPath } from '../../lib/clipboard';
 import { baseName, notePathSegments } from '../../lib/file-tree';
 import { useTabs } from '../../tabs/useTabs';
+import { IconButton } from '../ui/IconButton';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { useToast } from '../ui/useToast';
 
-const PENDING_RENAME_HINT =
-  'Ainda não disponível: o backend não tem endpoint de mover/renomear arquivos.';
-const PENDING_TRASH_HINT =
-  'Ainda não disponível: o backend não tem endpoint de lixeira.';
 const PENDING_FILES_HINT =
   'Ainda não disponível: requer um comando Tauri para abrir o gerenciador de arquivos.';
 
@@ -37,6 +37,8 @@ export function NavBar({ route }: NavBarProps) {
   const { canGoBack, goBack, canGoForward, goForward } = useTabs();
   const { layout, updateLayout } = useLayout();
   const { notify } = useToast();
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
   const notesQuery = useQuery(notesQueryOptions());
   const databasesQuery = useQuery(databasesQueryOptions());
 
@@ -119,15 +121,23 @@ export function NavBar({ route }: NavBarProps) {
     {
       id: 'rename',
       label: 'Mover ou renomear…',
-      disabled: true,
-      hint: PENDING_RENAME_HINT,
+      disabled: route.name !== 'note',
+      hint:
+        route.name === 'note'
+          ? 'Pré-visualiza wikilinks e confirma antes de mover'
+          : 'Disponível apenas para notas.',
+      onSelect: () => setRenameOpen(true),
     },
     {
       id: 'trash',
       label: 'Mover para a lixeira',
-      disabled: true,
-      hint: PENDING_TRASH_HINT,
+      disabled: route.name !== 'note',
+      hint:
+        route.name === 'note'
+          ? 'Move a nota para .trash/ na vault'
+          : 'Disponível apenas para notas.',
       danger: true,
+      onSelect: () => setTrashOpen(true),
     },
   ];
 
@@ -159,26 +169,18 @@ export function NavBar({ route }: NavBarProps) {
 
   return (
     <nav className="navbar" aria-label="Navegação da página">
-      <button
-        type="button"
-        aria-label="Voltar"
-        title="Voltar"
+      <IconButton
+        label="Voltar"
         disabled={!canGoBack}
         onClick={goBack}
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-35 disabled:hover:bg-transparent"
-      >
-        <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        aria-label="Avançar"
-        title="Avançar"
+        icon={<ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />}
+      />
+      <IconButton
+        label="Avançar"
         disabled={!canGoForward}
         onClick={goForward}
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-35 disabled:hover:bg-transparent"
-      >
-        <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
-      </button>
+        icon={<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />}
+      />
 
       <div
         className="mx-1 flex min-w-0 flex-1 items-center gap-1 text-xs"
@@ -194,10 +196,20 @@ export function NavBar({ route }: NavBarProps) {
         title="Mais ações"
         align="end"
         trigger={<MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />}
-        triggerClassName="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg"
+        triggerClassName="icon-button"
         items={items}
         menuClassName="min-w-56"
       />
+      {renameOpen && route.name === 'note' ? (
+        <RenameNoteDialog path={route.path} onClose={() => setRenameOpen(false)} />
+      ) : null}
+      {trashOpen && route.name === 'note' ? (
+        <TrashNoteDialog
+          path={route.path}
+          title={crumbs[crumbs.length - 1]?.label ?? baseName(route.path)}
+          onClose={() => setTrashOpen(false)}
+        />
+      ) : null}
     </nav>
   );
 }

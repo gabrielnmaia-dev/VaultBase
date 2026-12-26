@@ -25,6 +25,7 @@ interface DatabaseTableViewProps {
   onToggleSort: (prop: string) => void;
   onEditCell: (row: DatabaseRow, prop: string, value: unknown, unset?: boolean) => void;
   onAddSelectOption: (prop: string, option: string) => void;
+  onOpenRow?: (row: DatabaseRow) => void;
 }
 
 const columnHelper = createColumnHelper<DatabaseRow>();
@@ -38,6 +39,7 @@ export function DatabaseTableView({
   onToggleSort,
   onEditCell,
   onAddSelectOption,
+  onOpenRow,
 }: DatabaseTableViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -169,7 +171,13 @@ export function DatabaseTableView({
                   <tr
                     key={row.id}
                     data-index={virtualRow.index}
-                    className="h-10 border-b border-border/70 last:border-b-0 hover:bg-hover/40"
+                    className="h-10 cursor-pointer border-b border-border/70 last:border-b-0 hover:bg-hover/40"
+                    onClick={(event) => {
+                      if (!onOpenRow) return;
+                      const target = event.target as HTMLElement | null;
+                      if (target?.closest('input,textarea,select,button,a,[role="button"]')) return;
+                      onOpenRow(row.original);
+                    }}
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td
@@ -198,7 +206,13 @@ export function DatabaseTableView({
             tableRows.map((row) => (
               <tr
                 key={row.id}
-                className="h-10 border-b border-border/70 last:border-b-0 hover:bg-hover/40"
+                className="h-10 cursor-pointer border-b border-border/70 last:border-b-0 hover:bg-hover/40"
+                onClick={(event) => {
+                  if (!onOpenRow) return;
+                  const target = event.target as HTMLElement | null;
+                  if (target?.closest('input,textarea,select,button,a,[role="button"]')) return;
+                  onOpenRow(row.original);
+                }}
               >
                 {row.getVisibleCells().map((cell) => (
                   <td

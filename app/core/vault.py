@@ -72,7 +72,7 @@ def resolve_vbase_path(vault: str | Path, rel_path: str) -> Path:
 def resolve_vault_folder(vault: str | Path, rel_folder: str) -> Path:
     """Resolve uma pasta relativa à vault, rejeitando traversal e pastas ocultas."""
     vault = Path(vault).resolve()
-    cleaned = rel_folder.strip().strip("/")
+    cleaned = rel_folder.strip().replace("\\", "/").strip("/")
     if not cleaned:
         return vault
 

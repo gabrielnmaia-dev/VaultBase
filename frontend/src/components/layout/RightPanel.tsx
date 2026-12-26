@@ -10,6 +10,7 @@ import { BacklinksPanel } from '../../features/backlinks/BacklinksPanel';
 import { LocalGraphPanel } from '../../features/graph/LocalGraphPanel';
 import { NoteProperties } from '../../features/notes/NoteProperties';
 import { extractHeadings } from '../../lib/headings';
+import { IconButton } from '../ui/IconButton';
 import type { RightPanelTab } from '../../settings/layout';
 
 interface RightPanelProps {
@@ -105,15 +106,11 @@ export function RightPanel({ route }: RightPanelProps) {
               </Tabs.Trigger>
             ))}
           </Tabs.List>
-          <button
-            type="button"
-            aria-label="Fechar painel direito"
-            title="Fechar painel direito"
+          <IconButton
+            label="Fechar painel direito"
+            icon={<X size={15} strokeWidth={1.75} aria-hidden="true" />}
             onClick={() => updateLayout({ rightPanelOpen: false })}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg"
-          >
-            <X size={15} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          />
         </div>
 
         <Tabs.Content

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app import __version__
+from app.__version__ import __version__
 from app.api.schemas import Health, VersionCheck
 from app.services.updates import check_github_update
 

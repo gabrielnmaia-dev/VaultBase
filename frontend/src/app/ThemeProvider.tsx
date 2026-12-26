@@ -50,11 +50,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resolvedTheme: ResolvedTheme =
-    theme === 'system' ? (systemLight ? 'light' : 'dark') : theme;
+    theme === 'system'
+      ? systemLight
+        ? 'light'
+        : 'dark'
+      : theme === 'hackthebox'
+        ? 'dark'
+        : theme;
 
   useEffect(() => {
-    document.documentElement.dataset.theme = resolvedTheme;
-  }, [resolvedTheme]);
+    // O tema Hack The Box usa tokens próprios; o modo de cor resolvido
+    // continua sendo escuro para lógica (canvas, cores de contraste etc.).
+    document.documentElement.dataset.theme =
+      theme === 'system' ? resolvedTheme : theme;
+  }, [resolvedTheme, theme]);
 
   const setTheme = useCallback((next: ThemeMode) => {
     const valid = THEME_MODES.some((mode) => mode.id === next);

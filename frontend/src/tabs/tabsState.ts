@@ -278,3 +278,46 @@ export function goForward(state: TabsState): TabsState {
   if (!canGoForward(state)) return state;
   return navigateHistory(state, state.historyIndex + 1);
 }
+
+/** Atualiza abas e histórico quando uma nota/arquivo muda de caminho. */
+export function renamePathInTabs(
+  state: TabsState,
+  fromPath: string,
+  toPath: string,
+): TabsState {
+  const fromKey = `note:${fromPath}`;
+  const toKey = `note:${toPath}`;
+  const existingTarget = state.tabs.find((tab) => targetKey(tab.target) === toKey && targetKey(tab.target) !== fromKey);
+  let tabs = state.tabs.map((tab) =>
+    targetKey(tab.target) === fromKey
+      ? { ...tab, target: { kind: 'note', path: toPath } as const }
+      : tab,
+  );
+  if (existingTarget) {
+    tabs = tabs.filter((tab) => targetKey(tab.target) !== fromKey);
+  }
+  const history = state.history.map((entry) =>
+    entry.key === fromKey
+      ? { key: toKey, target: { kind: 'note', path: toPath } as const }
+      : entry,
+  );
+  const activeId =
+    state.activeId &&
+    tabs.some((tab) => tab.id === state.activeId)
+      ? state.activeId
+      : tabs[tabs.length - 1]?.id ?? null;
+  return { ...state, tabs, history, activeId };
+}
+
+/** Fecha abas de uma nota removida (ex.: enviada para a lixeira). */
+export function closeNoteTabs(state: TabsState, path: string): TabsState {
+  const key = `note:${path}`;
+  const ids = state.tabs
+    .filter((tab) => targetKey(tab.target) === key)
+    .map((tab) => tab.id);
+  let next = state;
+  for (const id of ids) {
+    next = closeTab(next, id);
+  }
+  return next;
+}

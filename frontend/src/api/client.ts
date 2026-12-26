@@ -16,9 +16,16 @@ import type {
   DatabaseSummary,
   FilterNode,
   GraphResponse,
+  FolderCreate,
+  FolderCreated,
   Health,
+  IndexClearResponse,
+  IndexStatus,
   NoteCreate,
   NoteDetail,
+  NoteMoveRequest,
+  NoteMoveResponse,
+  NoteTrashResponse,
   NotePropertiesPatch,
   NoteSummary,
   NoteUpdate,
@@ -325,4 +332,48 @@ export function createDatabaseRow(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
+}
+
+export function createFolder(payload: FolderCreate): Promise<FolderCreated> {
+  return request<FolderCreated>('/folders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listFolders(): Promise<string[]> {
+  return request<string[]>('/folders');
+}
+
+export function moveNote(
+  path: string,
+  payload: NoteMoveRequest,
+  ifMatch: string,
+): Promise<NoteMoveResponse> {
+  return request<NoteMoveResponse>(`/notes/${encodeNotePath(path)}/move`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'If-Match': `"${ifMatch.replace(/^"|"$/g, '')}"`,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteNote(path: string, ifMatch: string): Promise<NoteTrashResponse> {
+  return request<NoteTrashResponse>(`/notes/${encodeNotePath(path)}`, {
+    method: 'DELETE',
+    headers: {
+      'If-Match': `"${ifMatch.replace(/^"|"$/g, '')}"`,
+    },
+  });
+}
+
+export function getIndexStatus(): Promise<IndexStatus> {
+  return request<IndexStatus>('/index/status');
+}
+
+export function clearIndex(): Promise<IndexClearResponse> {
+  return request<IndexClearResponse>('/index', { method: 'DELETE' });
 }

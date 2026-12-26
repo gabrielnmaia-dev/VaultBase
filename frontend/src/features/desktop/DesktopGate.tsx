@@ -132,6 +132,13 @@ export function DesktopGate({
     }
   }, [bridgeFactory, chooseVault, devApi, runtimeMode, startVault]);
 
+  // Comando "Trocar vault" da paleta (evento DOM) chega ao mesmo fluxo do menu.
+  useEffect(() => {
+    const onOpenVault = () => void chooseVault();
+    window.addEventListener('vaultbase:open-vault', onOpenVault);
+    return () => window.removeEventListener('vaultbase:open-vault', onOpenVault);
+  }, [chooseVault]);
+
   useEffect(() => {
     // O gate vive por toda a execução. O ref também evita iniciar o sidecar
     // duas vezes no duplo passe de efeitos do StrictMode em desenvolvimento.

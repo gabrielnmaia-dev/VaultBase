@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { AppShell } from './app/AppShell';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { LayoutProvider } from './app/LayoutProvider';
+import { SettingsProvider } from './app/SettingsProvider';
 import { useRoute } from './app/router';
 import { ThemeProvider } from './app/ThemeProvider';
 import { VaultStateProvider } from './app/VaultStateProvider';
@@ -58,6 +59,7 @@ function VaultBaseApp() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
+        <SettingsProvider>
         <QueryClientProvider client={queryClient}>
           <LayoutProvider>
             <VaultStateProvider>
@@ -87,6 +89,7 @@ function VaultBaseApp() {
             </VaultStateProvider>
           </LayoutProvider>
         </QueryClientProvider>
+        </SettingsProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

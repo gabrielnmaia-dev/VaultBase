@@ -8,6 +8,7 @@ import {
   updateDatabase,
 } from '../../api/client';
 import { getApiErrorMessage } from '../../api/errors';
+import { navigateToNote } from '../../app/router';
 import {
   databaseQueryOptions,
   databaseRowsQueryOptions,
@@ -25,6 +26,7 @@ import type {
 import { PlusIcon, WarningIcon } from '../../components/icons';
 import { DatabaseBoardView, EMPTY_GROUP_KEY } from './DatabaseBoardView';
 import { DatabaseCalendarView } from './DatabaseCalendarView';
+import { DatabaseRowPeek } from './DatabaseRowPeek';
 import { DatabaseTableView } from './DatabaseTableView';
 import { FilterBuilder } from './FilterBuilder';
 import { filterNodeToDraft, rowsToFilterNode } from './filterUtils';
@@ -93,6 +95,7 @@ export function DatabasePage({ path }: DatabasePageProps) {
   } | null>(null);
   const [newRowTitle, setNewRowTitle] = useState('');
   const [creatingRow, setCreatingRow] = useState(false);
+  const [peekPath, setPeekPath] = useState<string | null>(null);
 
   const activeFilter = useMemo(
     () =>
@@ -479,6 +482,7 @@ export function DatabasePage({ path }: DatabasePageProps) {
                     editCellMutation.mutate({ row, prop, value, unset })
                   }
                   onAddSelectOption={handleAddSelectOption}
+                  onOpenRow={(row) => setPeekPath(row.path)}
                 />
               ) : currentView.type === 'board' && currentView.group_by ? (
                 <DatabaseBoardView
@@ -518,6 +522,17 @@ export function DatabasePage({ path }: DatabasePageProps) {
             </Tabs.Content>
           )}
         </Tabs.Root>
+      ) : null}
+
+      {peekPath ? (
+        <DatabaseRowPeek
+          path={peekPath}
+          onClose={() => setPeekPath(null)}
+          onOpenFull={(nextPath) => {
+            setPeekPath(null);
+            navigateToNote(nextPath);
+          }}
+        />
       ) : null}
 
       {propsOpen ? (

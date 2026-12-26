@@ -21,6 +21,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Version
+         * @description Expõe a versão única do VaultBase (mesma de package.json, tauri.conf.json,
+         *     Cargo.toml e PKGBUILD).
+         */
+        get: operations["version_version_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/version/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Version Latest
+         * @description Verifica se há uma nova versão estável disponível no GitHub.
+         *
+         *     Não há auto-update: apenas informa se há uma versão mais recente e
+         *     onde baixá-la. Falhas de rede retornam null (sem derrubar a UI).
+         */
+        get: operations["version_latest_version_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notes": {
         parameters: {
             query?: never;
@@ -31,7 +75,61 @@ export interface paths {
         /** List Notes */
         get: operations["list_notes_notes_get"];
         put?: never;
+        /** Create Note */
+        post: operations["create_note_notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notes/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Note */
+        get: operations["get_note_notes__path__get"];
+        /** Update Note */
+        put: operations["update_note_notes__path__put"];
         post?: never;
+        /** Delete Note */
+        delete: operations["delete_note_notes__path__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notes/{path}/properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Note Properties */
+        patch: operations["patch_note_properties_notes__path__properties_patch"];
+        trace?: never;
+    };
+    "/notes/{path}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move Note */
+        post: operations["move_note_notes__path__move_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -55,17 +153,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/notes/{path}": {
+    "/folders": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Note */
-        get: operations["get_note_notes__path__get"];
+        /** List Folders */
+        get: operations["list_folders_folders_get"];
         put?: never;
-        post?: never;
+        /** Create Folder */
+        post: operations["create_folder_folders_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -101,6 +200,40 @@ export interface paths {
         /** Rebuild */
         post: operations["rebuild_index_rebuild_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/index/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Index Status */
+        get: operations["index_status_index_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Reset Index */
+        delete: operations["reset_index_index_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -157,6 +290,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/databases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Databases */
+        get: operations["list_databases_databases_get"];
+        put?: never;
+        /** Create Database */
+        post: operations["create_database_databases_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/databases/{path}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Database Rows */
+        get: operations["get_database_rows_databases__path__rows_get"];
+        put?: never;
+        /** Create Database Row */
+        post: operations["create_database_row_databases__path__rows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/databases/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Database */
+        get: operations["get_database_databases__path__get"];
+        /** Update Database */
+        put: operations["update_database_databases__path__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -167,6 +354,122 @@ export interface components {
             path: string;
             /** Title */
             title: string;
+        };
+        /** DatabaseCellValue */
+        DatabaseCellValue: {
+            /** Value */
+            value?: unknown;
+            /** Type */
+            type: string;
+            /** Valid */
+            valid: boolean;
+        };
+        /** DatabaseCreate */
+        DatabaseCreate: {
+            /** Path */
+            path: string;
+            /** Name */
+            name: string;
+            /** Source */
+            source?: {
+                [key: string]: unknown;
+            };
+            /** Properties */
+            properties?: {
+                [key: string]: unknown;
+            };
+            /** Views */
+            views?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** DatabaseDetail */
+        DatabaseDetail: {
+            /** Path */
+            path: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Definition */
+            definition: {
+                [key: string]: unknown;
+            } | null;
+            /** Errors */
+            errors: string[];
+            /** Updated At */
+            updated_at: number;
+        };
+        /** DatabaseGroup */
+        DatabaseGroup: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Count */
+            count: number;
+            /** Rows */
+            rows: components["schemas"]["DatabaseRow"][];
+        };
+        /** DatabaseRow */
+        DatabaseRow: {
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: string;
+            /** Props */
+            props: {
+                [key: string]: components["schemas"]["DatabaseCellValue"];
+            };
+        };
+        /** DatabaseRowCreate */
+        DatabaseRowCreate: {
+            /** Title */
+            title: string;
+            /** Props */
+            props?: {
+                [key: string]: unknown;
+            };
+            /** Template */
+            template?: string | null;
+            /** View */
+            view?: string | null;
+        };
+        /** DatabaseRowsResponse */
+        DatabaseRowsResponse: {
+            /** Rows */
+            rows: components["schemas"]["DatabaseRow"][];
+            /** Total */
+            total: number;
+            /** Groups */
+            groups?: components["schemas"]["DatabaseGroup"][] | null;
+        };
+        /** DatabaseSummary */
+        DatabaseSummary: {
+            /** Path */
+            path: string;
+            /** Name */
+            name: string;
+            /** Has Errors */
+            has_errors: boolean;
+            /** Errors */
+            errors: string[];
+            /** Updated At */
+            updated_at: number;
+            /** Views Count */
+            views_count: number;
+        };
+        /** FolderCreate */
+        FolderCreate: {
+            /** Path */
+            path: string;
+        };
+        /** FolderResponse */
+        FolderResponse: {
+            /** Path */
+            path: string;
         };
         /** GraphEdge */
         GraphEdge: {
@@ -207,6 +510,74 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** IndexResetResponse */
+        IndexResetResponse: {
+            /** Status */
+            status: string;
+            /** Note Count */
+            note_count: number;
+        };
+        /** IndexStatus */
+        IndexStatus: {
+            /** Vault Path */
+            vault_path: string;
+            /** Note Count */
+            note_count: number;
+            /** Folder Count */
+            folder_count: number;
+            /** Database Count */
+            database_count: number;
+            /** Tag Count */
+            tag_count: number;
+            /** Link Count */
+            link_count: number;
+            /** Last Rebuild At */
+            last_rebuild_at: number | null;
+            /** Last Rebuild Ok */
+            last_rebuild_ok: boolean;
+        };
+        /** LinkUpdate */
+        LinkUpdate: {
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+            /** Replacements */
+            replacements: number;
+        };
+        /** MoveNoteRequest */
+        MoveNoteRequest: {
+            /** New Path */
+            new_path: string;
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /**
+             * Update Links
+             * @default true
+             */
+            update_links: boolean;
+            /** New Title */
+            new_title?: string | null;
+        };
+        /** NoteCreate */
+        NoteCreate: {
+            /** Title */
+            title: string;
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+            /** Tags */
+            tags?: string[];
+            /** Path */
+            path?: string | null;
+            /** Folder */
+            folder?: string | null;
+        };
         /** NoteDetail */
         NoteDetail: {
             /** Path */
@@ -217,6 +588,8 @@ export interface components {
             body: string;
             /** Updated At */
             updated_at: number;
+            /** Version */
+            version: string;
             /** Tags */
             tags: string[];
             /** Props */
@@ -226,6 +599,27 @@ export interface components {
             /** Links */
             links: string[];
         };
+        /** NoteMoveResponse */
+        NoteMoveResponse: {
+            /** Dry Run */
+            dry_run: boolean;
+            /** From Path */
+            from_path: string;
+            /** To Path */
+            to_path: string;
+            /** Updated Links */
+            updated_links: components["schemas"]["LinkUpdate"][];
+            note: components["schemas"]["NoteDetail"] | null;
+        };
+        /** NotePropertiesPatch */
+        NotePropertiesPatch: {
+            /** Set */
+            set?: {
+                [key: string]: unknown;
+            };
+            /** Unset */
+            unset?: string[];
+        };
         /** NoteSummary */
         NoteSummary: {
             /** Path */
@@ -234,6 +628,21 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at: number;
+        };
+        /** NoteUpdate */
+        NoteUpdate: {
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Tags */
+            tags?: string[];
+            /** Set */
+            set?: {
+                [key: string]: unknown;
+            };
+            /** Unset */
+            unset?: string[];
         };
         /** RebuildResponse */
         RebuildResponse: {
@@ -251,6 +660,15 @@ export interface components {
             /** Score */
             score: number;
         };
+        /** TrashResponse */
+        TrashResponse: {
+            /** Status */
+            status: string;
+            /** From Path */
+            from_path: string;
+            /** Trash Path */
+            trash_path: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -259,6 +677,19 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VersionCheck */
+        VersionCheck: {
+            /** Current */
+            current: string;
+            /** Latest */
+            latest: string;
+            /** Url */
+            url: string;
+            /** Name */
+            name: string;
+            /** Body */
+            body: string;
         };
     };
     responses: never;
@@ -289,6 +720,48 @@ export interface operations {
             };
         };
     };
+    version_version_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    version_latest_version_latest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionCheck"] | null;
+                };
+            };
+        };
+    };
     list_notes_notes_get: {
         parameters: {
             query?: {
@@ -307,6 +780,214 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_note_notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_note_notes__path__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_note_notes__path__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_note_notes__path__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_note_properties_notes__path__properties_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotePropertiesPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_note_notes__path__move_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteMoveResponse"];
                 };
             };
             /** @description Validation Error */
@@ -351,13 +1032,11 @@ export interface operations {
             };
         };
     };
-    get_note_notes__path__get: {
+    list_folders_folders_get: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                path: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -368,7 +1047,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NoteDetail"];
+                    "application/json": string[];
+                };
+            };
+        };
+    };
+    create_folder_folders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderResponse"];
                 };
             };
             /** @description Validation Error */
@@ -418,6 +1121,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RebuildResponse"];
+                };
+            };
+        };
+    };
+    index_status_index_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexStatus"];
+                };
+            };
+        };
+    };
+    reset_index_index_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexResetResponse"];
                 };
             };
         };
@@ -510,6 +1253,201 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GraphResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_databases_databases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseSummary"][];
+                };
+            };
+        };
+    };
+    create_database_databases_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabaseCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_database_rows_databases__path__rows_get: {
+        parameters: {
+            query?: {
+                view?: string | null;
+                limit?: number;
+                offset?: number;
+                filter?: string | null;
+                sort?: string | null;
+            };
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseRowsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_database_row_databases__path__rows_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabaseRowCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_database_databases__path__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_database_databases__path__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseDetail"];
                 };
             };
             /** @description Validation Error */

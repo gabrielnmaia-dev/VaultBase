@@ -1,15 +1,19 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
-import { ApiError, updateNote } from '../../api/client';
+import { ApiError, getNote, updateNote } from '../../api/client';
 import type { NoteDetail, NoteUpdate } from '../../api/types';
+import { useSettings } from '../../app/useSettings';
+import { setSaveStatus } from '../../lib/save-status';
 import { NoteMarkdown } from './NoteMarkdown';
 
 /**
- * Editor de notas no estilo bloco de notas (notion/obsidian).
+ * Editor de notas no estilo bloco de notas (obsidian).
  *
  * A nota abre já editável: textarea à esquerda e prévia Markdown à direita
- * (em telas largas). O salvamento é explícito (botão ou Ctrl/Cmd+S) e envia
- * PUT /notes/{path} com If-Match (concorrência otimista).
+ * (em telas largas). O salvamento é automático (debounce de 900 ms, Ctrl/Cmd+S
+ * força na hora) e envia PUT /notes/{path} com If-Match (concorrência
+ * otimista). Em conflito (412), o texto local é preservado: o usuário pode
+ * recarregar do disco ou reaplicar o próprio texto sobre a versão mais recente.
  */
 interface NoteEditorProps {
   path: string;
@@ -36,53 +40,116 @@ export function NoteEditor({
   onSaved,
   onReload,
 }: NoteEditorProps) {
+  const { settings } = useSettings();
   const [localTitle, setLocalTitle] = useState(title);
   const [localBody, setLocalBody] = useState(body);
   const [localTags, setLocalTags] = useState(tags);
+  const [baseVersion, setBaseVersion] = useState(version);
+  const [saved, setSaved] = useState({ title, body, tags, version });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
 
   const dirty =
-    localTitle !== title || localBody !== body || !sameTags(localTags, tags);
+    localTitle !== saved.title ||
+    localBody !== saved.body ||
+    !sameTags(localTags, saved.tags);
 
-  const handleSave = useCallback(async () => {
-    if (saving) return;
-    setSaving(true);
-    setSaveError(null);
-    setConflict(false);
-    const payload: NoteUpdate = {
-      title: localTitle,
-      body: localBody,
-      tags: localTags,
-    };
-    try {
-      const updated = await updateNote(path, payload, version);
-      onSaved(updated);
-    } catch (error: unknown) {
-      if (error instanceof ApiError && error.status === 412) {
-        setConflict(true);
-        setSaveError(
-          'A nota foi alterada em outro lugar (conflito de versão). Recarregue antes de salvar.',
-        );
-      } else if (error instanceof Error) {
-        setSaveError(error.message);
-      } else {
-        setSaveError('Erro ao salvar a nota.');
+  useEffect(() => {
+    setSaveStatus(path, saving ? 'saving' : conflict ? 'conflict' : saveError ? 'error' : dirty ? 'dirty' : 'saved');
+  }, [path, saving, conflict, saveError, dirty]);
+
+  useEffect(() => () => setSaveStatus(path, 'idle'), [path]);
+
+  const save = useCallback(
+    async (overrideVersion?: string) => {
+      if (saving) return;
+      const isDirty =
+        localTitle !== saved.title ||
+        localBody !== saved.body ||
+        !sameTags(localTags, saved.tags);
+      if (!isDirty && overrideVersion === undefined) return;
+      setSaving(true);
+      setSaveError(null);
+      setConflict(false);
+      const payload: NoteUpdate = {
+        title: localTitle,
+        body: localBody,
+        tags: localTags,
+      };
+      try {
+        const updated = await updateNote(path, payload, overrideVersion ?? baseVersion);
+        setBaseVersion(updated.version);
+        setSaved({
+          title: localTitle,
+          body: localBody,
+          tags: localTags,
+          version: updated.version,
+        });
+        onSaved(updated);
+      } catch (error: unknown) {
+        if (error instanceof ApiError && error.status === 412) {
+          setConflict(true);
+          setSaveError(
+            'A nota foi alterada em outro lugar (conflito de versão). Seu texto continua aqui.',
+          );
+        } else if (error instanceof Error) {
+          setSaveError(error.message);
+        } else {
+          setSaveError('Erro ao salvar a nota.');
+        }
+      } finally {
+        setSaving(false);
       }
-    } finally {
-      setSaving(false);
+    },
+    [path, saved, saving, onSaved, localTitle, localBody, localTags, baseVersion],
+  );
+
+  // Autosave: agenda quando há alterações e não há conflito pendente.
+  useEffect(() => {
+    if (!dirty || saving || conflict) return;
+    const timer = window.setTimeout(() => void save(), settings.autosaveDelayMs);
+    return () => window.clearTimeout(timer);
+  }, [localTitle, localBody, localTags, dirty, saving, conflict, save, settings.autosaveDelayMs]);
+
+  const keepLocalOverDisk = useCallback(async () => {
+    setSaveError(null);
+    try {
+      const disk = await getNote(path);
+      setBaseVersion(disk.version);
+      setConflict(false);
+      // Força o envio com a versão lida do disco, preservando o texto local.
+      await updateNote(
+        path,
+        { title: localTitle, body: localBody, tags: localTags },
+        disk.version,
+      ).then((updated) => {
+        setBaseVersion(updated.version);
+        setSaved({
+          title: localTitle,
+          body: localBody,
+          tags: localTags,
+          version: updated.version,
+        });
+        onSaved(updated);
+      });
+    } catch (error: unknown) {
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível ler a versão do disco.',
+      );
     }
-  }, [saving, localTitle, localBody, localTags, path, version, onSaved]);
+  }, [path, localTitle, localBody, localTags, onSaved]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        void handleSave();
+        void save();
       }
     },
-    [handleSave],
+    [save],
   );
 
   return (
@@ -100,14 +167,22 @@ export function NoteEditor({
           <NotePropertiesChip tags={localTags} onChange={setLocalTags} />
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-subtle" aria-live="polite">
-            {saving ? 'Salvando…' : dirty ? 'Alterações não salvas' : 'Salvo'}
+          <span className="text-[11px] text-subtle" aria-live="polite" data-save-status>
+            {saving
+              ? 'Salvando…'
+              : conflict
+                ? 'Conflito'
+                : saveError
+                  ? 'Não salvo'
+                  : dirty
+                    ? 'Alterações pendentes'
+                    : 'Salvo'}
           </span>
           <button
             type="button"
-            onClick={() => void handleSave()}
-            disabled={saving || !dirty}
-            className="rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg transition-colors hover:border-border-strong hover:bg-hover disabled:opacity-45"
+            onClick={() => void save()}
+            disabled={saving || !dirty || conflict}
+            className="btn"
             title="Salvar (Ctrl/Cmd+S)"
           >
             Salvar
@@ -119,24 +194,34 @@ export function NoteEditor({
         <div role="alert" className="note-editor-error">
           <span>{saveError}</span>
           {conflict ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void keepLocalOverDisk()}
+                className="ml-2 shrink-0 underline hover:text-fg"
+              >
+                Manter meu texto
+              </button>
+              <button
+                type="button"
+                onClick={onReload}
+                className="ml-2 shrink-0 underline hover:text-fg"
+              >
+                Recarregar do disco
+              </button>
+            </>
+          ) : (
             <button
               type="button"
-              onClick={onReload}
+              onClick={() => {
+                setSaveError(null);
+                setConflict(false);
+              }}
               className="ml-2 shrink-0 underline hover:text-fg"
             >
-              Recarregar nota
+              Dispensar
             </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => {
-              setSaveError(null);
-              setConflict(false);
-            }}
-            className="ml-2 shrink-0 underline hover:text-fg"
-          >
-            Dispensar
-          </button>
+          )}
         </div>
       ) : null}
 
@@ -148,7 +233,7 @@ export function NoteEditor({
             placeholder="Escreva sua nota aqui…"
             aria-label="Corpo da nota"
             className="note-textarea"
-            spellCheck={false}
+            spellCheck={settings.spellcheck}
             onKeyDown={handleKeyDown}
           />
         </div>

@@ -1,7 +1,13 @@
 import {
   CircleHelp,
+  ArrowDownAZ,
+  ArrowUpAZ,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Database,
+  FilePlus,
   Files,
+  FolderPlus,
   HardDrive,
   PanelLeftClose,
   Search,
@@ -9,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 import { useLayout } from '../../app/useLayout';
 import type { Route } from '../../app/router';
@@ -22,13 +28,15 @@ import {
   type SidebarTab,
 } from '../../settings/layout';
 import { useTabs } from '../../tabs/useTabs';
-import { NoteIcon } from '../icons';
+import { IconButton } from '../ui/IconButton';
 import { Menu } from '../ui/Menu';
 import { useToast } from '../ui/useToast';
 import { DatabasesPanel } from './sidebar/DatabasesPanel';
-import { FilesPanel } from './sidebar/FilesPanel';
+import { FilesPanel, type FilesSortOrder } from './sidebar/FilesPanel';
 import { SearchPanel } from './sidebar/SearchPanel';
 import { HelpDialog } from './HelpDialog';
+import { NewFolderDialog } from './NewFolderDialog';
+import { NewNoteDialog } from './NewNoteDialog';
 
 interface SidebarProps {
   open: boolean;
@@ -36,9 +44,17 @@ interface SidebarProps {
   route: Route;
 }
 
-const TABS: { id: SidebarTab; label: string; icon: ReactNode }[] = [
-  { id: 'files', label: 'Arquivos', icon: <Files size={16} strokeWidth={1.75} aria-hidden="true" /> },
-  { id: 'search', label: 'Busca', icon: <Search size={16} strokeWidth={1.75} aria-hidden="true" /> },
+const TABS: { id: SidebarTab; label: string; icon: React.ReactNode }[] = [
+  {
+    id: 'files',
+    label: 'Arquivos',
+    icon: <Files size={16} strokeWidth={1.75} aria-hidden="true" />,
+  },
+  {
+    id: 'search',
+    label: 'Busca',
+    icon: <Search size={16} strokeWidth={1.75} aria-hidden="true" />,
+  },
   {
     id: 'databases',
     label: 'Databases',
@@ -52,7 +68,11 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
   const { openTarget } = useTabs();
   const { notify } = useToast();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [newNoteFolder, setNewNoteFolder] = useState<string | null | undefined>(undefined);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [resizing, setResizing] = useState(false);
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+  const [sortOrder, setSortOrder] = useState<FilesSortOrder>('asc');
 
   const activePath =
     route.name === 'note' || route.name === 'database' ? route.path : null;
@@ -88,72 +108,103 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
 
   return (
     <aside className="sidebar" data-open={open} aria-label="Barra lateral">
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-2.5">
-        <div className="flex min-w-0 items-center gap-2 text-[13px] font-semibold tracking-tight text-fg">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
-            <NoteIcon size={15} />
-          </span>
-          <span className="truncate">VaultBase</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-label="Recolher barra lateral"
-            title="Recolher barra lateral"
-            onClick={() => updateLayout({ sidebarCollapsed: true })}
-            className="hidden h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg min-[901px]:inline-flex"
-          >
-            <PanelLeftClose size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label="Fechar barra lateral"
-            onClick={onClose}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg min-[901px]:hidden"
-          >
-            <X size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
       <div
         role="tablist"
         aria-label="Seções da barra lateral"
-        className="flex shrink-0 items-center gap-0.5 border-b border-border px-1.5 py-1"
+        className="sidebar-tabs"
       >
         {TABS.map((tab) => {
           const selected = layout.sidebarTab === tab.id;
           return (
-            <button
+            <IconButton
               key={tab.id}
               id={`sidebar-tab-${tab.id}`}
-              type="button"
               role="tab"
+              label={tab.label}
+              active={selected}
               aria-selected={selected}
               aria-controls={`sidebar-panel-${tab.id}`}
-              title={tab.label}
+              icon={tab.icon}
               onClick={() => updateLayout({ sidebarTab: tab.id })}
-              className={`inline-flex h-7 w-8 items-center justify-center rounded-md transition-colors ${
-                selected
-                  ? 'bg-active text-fg'
-                  : 'text-muted hover:bg-hover hover:text-fg'
-              }`}
-            >
-              {tab.icon}
-              <span className="sr-only">{tab.label}</span>
-            </button>
+            />
           );
         })}
+        <span className="spacer" />
+        <IconButton
+          label="Recolher barra lateral"
+          icon={<PanelLeftClose size={16} strokeWidth={1.75} aria-hidden="true" />}
+          onClick={() => updateLayout({ sidebarCollapsed: true })}
+          className="desktop-only"
+        />
+        <IconButton
+          label="Fechar barra lateral"
+          icon={<X size={16} strokeWidth={1.75} aria-hidden="true" />}
+          onClick={onClose}
+          className="mobile-only"
+        />
       </div>
+
+      {layout.sidebarTab === 'files' ? (
+        <div className="sidebar-actions" aria-label="Ações de arquivos">
+          <IconButton
+            label="Nova nota"
+            icon={<FilePlus size={16} strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => setNewNoteFolder(null)}
+          />
+          <IconButton
+            label="Nova pasta"
+            icon={<FolderPlus size={16} strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => setNewFolderOpen(true)}
+          />
+          <IconButton
+            label={sortOrder === 'asc' ? 'Ordenar de Z a A' : 'Ordenar de A a Z'}
+            icon={
+              sortOrder === 'asc' ? (
+                <ArrowDownAZ size={16} strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <ArrowUpAZ size={16} strokeWidth={1.75} aria-hidden="true" />
+              )
+            }
+            onClick={() => setSortOrder((value) => (value === 'asc' ? 'desc' : 'asc'))}
+          />
+          <IconButton
+            label={
+              collapsedFolders.size > 0
+                ? 'Expandir todas as pastas'
+                : 'Recolher todas as pastas'
+            }
+            icon={
+              collapsedFolders.size > 0 ? (
+                <ChevronsUpDown size={16} strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <ChevronsDownUp size={16} strokeWidth={1.75} aria-hidden="true" />
+              )
+            }
+            onClick={() => {
+              setCollapsedFolders((previous) =>
+                previous.size > 0 ? new Set() : new Set(['*']),
+              );
+            }}
+          />
+          <span className="spacer" />
+        </div>
+      ) : null}
 
       <div
         id={`sidebar-panel-${layout.sidebarTab}`}
         role="tabpanel"
         aria-labelledby={`sidebar-tab-${layout.sidebarTab}`}
-        className="flex min-h-0 flex-1 flex-col"
+        className="sidebar-body"
       >
         {layout.sidebarTab === 'files' ? (
-          <FilesPanel activePath={activePath} onNavigate={onClose} />
+          <FilesPanel
+            activePath={activePath}
+            onNavigate={onClose}
+            sortOrder={sortOrder}
+            collapsedFolders={collapsedFolders}
+            onCollapsedFoldersChange={setCollapsedFolders}
+            onCreateNote={(folder) => setNewNoteFolder(folder ?? null)}
+          />
         ) : layout.sidebarTab === 'search' ? (
           <SearchPanel onNavigate={onClose} />
         ) : (
@@ -164,68 +215,61 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1 border-t border-border p-1.5">
-        <Menu
-          label={`Vault atual: ${vaultName}`}
-          title={vaultPath ?? 'Vault local (navegador)'}
-          wrapperClassName="min-w-0 flex-1"
-          triggerClassName="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted transition-colors hover:bg-hover hover:text-fg"
-          trigger={
-            <>
-              <HardDrive size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span className="truncate">{vaultName}</span>
-            </>
-          }
-          items={[
-            {
-              id: 'switch-vault',
-              label: 'Trocar vault…',
-              disabled: true,
-              hint: vaultPath
-                ? 'Disponível no aplicativo desktop pelo menu da janela.'
-                : 'No modo navegador o caminho da vault não é exposto pela API.',
-            },
-            {
-              id: 'copy-vault-path',
-              label: 'Copiar caminho da vault',
-              disabled: !vaultPath,
-              hint: vaultPath
-                ? vaultPath
-                : 'No modo navegador a vault é representada pela chave “navegador”.',
-              onSelect: () => {
-                if (!vaultPath) return;
-                void copyText(vaultPath).then((ok) => {
-                  notify(
-                    ok ? 'Caminho da vault copiado.' : 'Não foi possível copiar o caminho.',
-                    ok ? 'success' : 'error',
-                  );
-                });
+      <footer className="sidebar-footer">
+        <div className="vault-menu">
+          <Menu
+            label={`Vault atual: ${vaultName}`}
+            title={vaultPath ?? 'Vault local (navegador)'}
+            triggerClassName="vault-trigger"
+            trigger={
+              <>
+                <HardDrive size={15} strokeWidth={1.75} aria-hidden="true" />
+                <span className="truncate">{vaultName}</span>
+              </>
+            }
+            items={[
+              {
+                id: 'switch-vault',
+                label: 'Trocar vault…',
+                disabled: true,
+                hint: vaultPath
+                  ? 'Disponível no aplicativo desktop pelo menu da janela.'
+                  : 'No modo navegador o caminho da vault não é exposto pela API.',
               },
-            },
-          ]}
-        />
-        <button
-          type="button"
-          aria-label="Ajuda"
-          title="Ajuda"
+              {
+                id: 'copy-vault-path',
+                label: 'Copiar caminho da vault',
+                disabled: !vaultPath,
+                hint: vaultPath
+                  ? vaultPath
+                  : 'No modo navegador a vault é representada pela chave “navegador”.',
+                onSelect: () => {
+                  if (!vaultPath) return;
+                  void copyText(vaultPath).then((ok) => {
+                    notify(
+                      ok ? 'Caminho da vault copiado.' : 'Não foi possível copiar o caminho.',
+                      ok ? 'success' : 'error',
+                    );
+                  });
+                },
+              },
+            ]}
+          />
+        </div>
+        <IconButton
+          label="Ajuda"
+          icon={<CircleHelp size={16} strokeWidth={1.75} aria-hidden="true" />}
           onClick={() => setHelpOpen(true)}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg"
-        >
-          <CircleHelp size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="Configurações"
-          title="Configurações"
+        />
+        <IconButton
+          label="Configurações"
+          icon={<Settings size={16} strokeWidth={1.75} aria-hidden="true" />}
           onClick={() => {
             openTarget({ kind: 'settings' });
             onClose();
           }}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg"
-        >
-          <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      </div>
+        />
+      </footer>
 
       <div
         role="separator"
@@ -242,6 +286,15 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
       />
 
       {helpOpen ? <HelpDialog onClose={() => setHelpOpen(false)} /> : null}
+      {newFolderOpen ? (
+        <NewFolderDialog onClose={() => setNewFolderOpen(false)} />
+      ) : null}
+      {newNoteFolder !== undefined ? (
+        <NewNoteDialog
+          folder={newNoteFolder ?? undefined}
+          onClose={() => setNewNoteFolder(undefined)}
+        />
+      ) : null}
     </aside>
   );
 }

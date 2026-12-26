@@ -6,7 +6,9 @@ import { notesQueryOptions } from '../../api/queryKeys';
 import { useVaultState } from '../../app/useVaultState';
 import { baseName } from '../../lib/file-tree';
 import { useTabs } from '../../tabs/useTabs';
+import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
+import { Kbd } from '../ui/Kbd';
 import { NewNoteDialog } from './NewNoteDialog';
 
 /** Tela inicial/estado vazio: três ações e uma dica curta de atalhos, sem ruído. */
@@ -44,16 +46,16 @@ export function HomeView() {
         }
         actions={
           <>
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="lg"
               onClick={() => setNewNoteOpen(true)}
-              className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3.5 text-[13px] font-medium text-accent-fg transition-colors hover:bg-accent-strong"
+              icon={<Plus size={16} strokeWidth={1.75} aria-hidden="true" />}
             >
-              <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
               Nova nota
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              size="lg"
               disabled={!recentPath}
               title={
                 recentPath
@@ -64,32 +66,26 @@ export function HomeView() {
                 if (!recentPath) return;
                 openTarget({ kind: 'note', path: recentPath });
               }}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-3.5 text-[13px] text-fg transition-colors hover:border-border-strong hover:bg-hover disabled:opacity-45"
+              icon={<Clock size={16} strokeWidth={1.75} aria-hidden="true" />}
             >
-              <Clock size={16} strokeWidth={1.75} aria-hidden="true" />
               Abrir nota recente
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              size="lg"
               onClick={() => openTarget({ kind: 'graph' })}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface px-3.5 text-[13px] text-fg transition-colors hover:border-border-strong hover:bg-hover"
+              icon={<Network size={16} strokeWidth={1.75} aria-hidden="true" />}
             >
-              <Network size={16} strokeWidth={1.75} aria-hidden="true" />
               Abrir grafo
-            </button>
+            </Button>
           </>
         }
         hint={
           <span className="inline-flex flex-wrap items-center justify-center gap-1.5">
-            <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted">
-              Ctrl/Cmd + K
-            </kbd>
-            busca notas
+            <Kbd>Ctrl K</Kbd>
+            <span>buscar notas</span>
             <span aria-hidden="true">·</span>
-            <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted">
-              Ctrl/Cmd + clique
-            </kbd>
-            abre em nova aba
+            <Kbd>Ctrl clique</Kbd>
+            <span>abrir em nova aba</span>
           </span>
         }
       />

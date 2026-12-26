@@ -10,6 +10,8 @@ export interface TabsContextValue {
   closeTab: (id: string) => void;
   closeOtherTabs: (id: string) => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;
+  renamePath: (fromPath: string, toPath: string) => void;
+  closeNoteTabs: (path: string) => void;
   goBack: () => void;
   goForward: () => void;
   canGoBack: boolean;

@@ -15,6 +15,9 @@ interface GraphCanvasProps {
   data: ForceGraphData;
   highlightId?: string | null;
   onNodeClick?: (node: GraphDisplayNode) => void;
+  showLabels?: boolean;
+  chargeStrength?: number;
+  linkDistance?: number;
 }
 
 const COLORS: Record<
@@ -62,7 +65,14 @@ function truncateLabel(label: string, max = 24): string {
  * Canvas reutilizado pelo grafo global e pelo grafo local. O hover destaca o nó
  * e seus vizinhos e esmaece o resto; a simulação congela após `cooldownTicks`.
  */
-export function GraphCanvas({ data, highlightId, onNodeClick }: GraphCanvasProps) {
+export function GraphCanvas({
+  data,
+  highlightId,
+  onNodeClick,
+  showLabels = true,
+  chargeStrength = -140,
+  linkDistance = 55,
+}: GraphCanvasProps) {
   const { resolvedTheme } = useTheme();
   const colors = COLORS[resolvedTheme];
   const containerRef = useRef<HTMLDivElement>(null);
@@ -97,11 +107,11 @@ export function GraphCanvas({ data, highlightId, onNodeClick }: GraphCanvasProps
     const graph = graphRef.current;
     if (!graph || data.nodes.length === 0) return;
     const charge = graph.d3Force('charge');
-    charge?.strength?.(-140);
+    charge?.strength?.(chargeStrength);
     const link = graph.d3Force('link');
-    link?.distance?.(55);
+    link?.distance?.(linkDistance);
     graph.d3ReheatSimulation?.();
-  }, [data.nodes.length]);
+  }, [data.nodes.length, chargeStrength, linkDistance]);
 
   const activeHoveredId =
     hoveredId && data.nodes.some((node) => node.id === hoveredId) ? hoveredId : null;
@@ -156,15 +166,17 @@ export function GraphCanvas({ data, highlightId, onNodeClick }: GraphCanvasProps
         ctx.stroke();
       }
 
-      const fontSize = 10 / scale;
-      ctx.font = `${fontSize}px 'Inter Variable', sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = colors.label;
-      ctx.fillText(truncateLabel(node.title || node.id), x, y + radius + 3 / scale);
+      if (showLabels || isHovered || isHighlighted) {
+        const fontSize = 10 / scale;
+        ctx.font = `${fontSize}px 'Inter Variable', sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = colors.label;
+        ctx.fillText(truncateLabel(node.title || node.id), x, y + radius + 3 / scale);
+      }
       ctx.restore();
     },
-    [activeHoveredId, colors, data.links, highlightId],
+    [activeHoveredId, colors, data.links, highlightId, showLabels],
   );
 
   const paintPointerArea = useCallback(
