@@ -395,6 +395,10 @@ p {
   background: var(--vb-bg);
 }
 
+.app-shell[data-has-panel='false'] {
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+
 .sidebar {
   position: relative;
   display: flex;
@@ -899,7 +903,8 @@ p {
 }
 
 @media (max-width: 900px) {
-  .app-shell {
+  .app-shell,
+  .app-shell[data-has-panel='false'] {
     grid-template-columns: minmax(0, 1fr);
     height: 100dvh;
   }
@@ -948,13 +953,79 @@ p {
   background-size: 22px 22px;
 }
 
-/* ----- Leitura da nota e Markdown ----- */
+/* ----- Leitura, edição da nota e Markdown ----- */
 
 .note-container {
   width: 100%;
   max-width: calc(70ch + 56px);
   margin: 0 auto;
   padding: 32px 28px 80px;
+}
+
+.note-workspace {
+  display: flex;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 24px 72px;
+}
+
+.note-block {
+  border: 1px solid var(--vb-border);
+  border-radius: 16px;
+  background: var(--vb-surface);
+  padding: 20px 22px;
+}
+
+.note-block-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.note-block-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--vb-fg);
+}
+
+.note-block-subtitle {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--vb-subtle);
+}
+
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.note-editor-header {
+  padding: 4px 2px 0;
+}
+
+.editor-actionbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--vb-border-strong);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--vb-surface) 94%, transparent);
+  backdrop-filter: blur(8px);
+  padding: 10px 14px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
 }
 
 .markdown-body {
@@ -1137,6 +1208,18 @@ p {
 @media (max-width: 900px) {
   .note-container {
     padding: 24px 16px 48px;
+  }
+
+  .note-workspace {
+    padding: 16px 12px 48px;
+  }
+
+  .note-block {
+    padding: 16px;
+  }
+
+  .editor-actionbar {
+    position: static;
   }
 }
 

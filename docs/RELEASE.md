@@ -7,11 +7,18 @@ VaultBase:
 2. Atualizar `CHANGELOG.md` com a seção da versão.
 3. Commit + tag `v<x.y.z>`.
 4. CI roda `check_versions.py`, testes (Linux + Windows), builds
-   (AppImage, deb, NSIS) e o job `publish` (GitHub Release com
-   `SHA256SUMS.txt`).
+   (AppImage, deb, pacman nativo do Arch, NSIS) e o job `publish` (GitHub
+   Release com `SHA256SUMS.txt`).
 5. `update_pkgbuild.sh <versão>` — atualiza o PKGBUILD do AUR a partir do
    `.deb` da release.
 6. Push manual para o AUR (sem chave SSH no CI).
+
+Artefatos publicados na release (nomes padronizados):
+- `vaultbase-<versão>-amd64.AppImage`
+- `vaultbase-<versão>-amd64.deb`
+- `vaultbase-bin-<versão>-1-x86_64.pkg.tar.zst` (Arch nativo, job `build-arch`)
+- `vaultbase-<versão>-x64-setup.exe`
+- `SHA256SUMS.txt`
 
 Ficam **fora de escopo**: assinatura de código, auto-update, macOS, Flatpak,
 Snap e publicação automática no AUR.
@@ -26,7 +33,7 @@ Valida o PKGBUILD **sem precisar de uma release publicada**:
 
 1. `bash -n PKGBUILD` — sintaxe do PKGBUILD.
 2. `namcap PKGBUILD` — erros falham o job; avisos documentados são ignorados.
-3. `.SRCINFO` sincronizado — regenera com `makepkg --printsrcinfo` e falha se houver diferença (`git diff --exit-code`).
+3. `.SRCINFO` sincronizado — regenera com `makepkg --printsrcinfo` e falha se houver diferença (`diff -u` contra o arquivo commitado).
 4. Todas as dependências resolvem — `depends` e `makedepends` do `.SRCINFO` (sem operadores de versão) são verificadas com `pacman -Sp`; qualquer "alvo não encontrado" falha o job. `optdepends` não entra nessa checagem.
 5. `pkgver` bate com a versão do projeto — compara com `scripts/check_versions.py`.
 6. Avisos — `sha256sums` ainda `SKIP` ou `license` ainda `CHANGEME` geram warning.
@@ -119,12 +126,16 @@ O push da tag dispara o CI de release.
 
 O workflow `.github/workflows/release.yml` roda:
 
-1. **check-versions**: `scripts/check_versions.py v0.2.0` (falha se versões
-   divergirem ou não baterem com a tag).
+1. **check-versions**: `scripts/check_versions.py v0.2.0` em tags (falha se
+   versões divergirem ou não baterem com a tag). Em push para `main` valida
+   apenas a consistência interna das versões.
 2. **test**: `pytest` + `vitest` em `ubuntu-22.04` e `windows-latest`.
-3. **build**: AppImage, deb (Linux) e NSIS (Windows).
-4. **publish** (só em tags `v*`): baixa artefatos, gera `SHA256SUMS.txt`,
-   cria/atualiza a GitHub Release com AppImage, deb, exe e checksums.
+3. **build**: AppImage e deb (Linux) e NSIS (Windows), com nomes padronizados.
+4. **build-arch**: compila nativamente em container `archlinux:latest` e gera
+   `vaultbase-bin-<versão>-1-x86_64.pkg.tar.zst` com `makepkg`.
+5. **publish** (só em tags `v*` ou `workflow_dispatch` com `tag` e
+   `dry_run=false`): baixa artefatos, gera `SHA256SUMS.txt`, cria/atualiza a
+   GitHub Release com todos os pacotes e checksums.
 
 O corpo da release vem da seção correspondente do `CHANGELOG.md`.
 
@@ -156,12 +167,11 @@ git push
 > A publicação no AUR é **manual** pelo mantenedor. Nenhuma chave SSH do AUR
 > deve estar no CI.
 
-### 6. Licença (CHANGEME)
+### 6. Licença
 
-O arquivo `LICENSE` e o campo `license` do PKGBUILD estão com marcador
-`CHANGEME` até o mantenedor definir a licença (ver
-`docs/LICENSE_DECISION.md`). O CI emite um **warning** enquanto o marcador
-existir. Não publique no AUR nem crie release com `CHANGEME`.
+O projeto está licenciado sob **GPL-3.0-only** (`LICENSE`). O campo `license`
+do PKGBUILD do AUR e a configuração de bundle do Tauri usam a mesma
+identificação SPDX.
 
 ---
 
@@ -171,7 +181,9 @@ Execute **em uma máquina limpa** (ou VM), nunca na máquina de desenvolvimento.
 
 ### Instalação
 
-- [ ] Baixa o instalador correto para o SO (`.AppImage`, `.deb`, `.exe`).
+- [ ] Baixa o instalador correto para o SO (`.AppImage`, `.deb`, `.pkg.tar.zst`, `.exe`).
+- [ ] Arch: `sudo pacman -U vaultbase-bin-<versão>-1-x86_64.pkg.tar.zst` instala
+  `/usr/bin/vaultbase`, `/usr/bin/vaultbase-backend` e atalho no menu.
 - [ ] `.deb`: instala com `sudo dpkg -i` (ou `apt install ./arquivo.deb`).
 - [ ] `.AppImage`: `chmod +x`, executa (exige FUSE 2).
 - [ ] `.exe` (NSIS): instala em `currentUser` (sem direitos de admin).

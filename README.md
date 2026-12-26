@@ -4,12 +4,13 @@ Backend local-first para uma vault de notas em Markdown. Junta a simplicidade do
 Obsidian (arquivos `.md`, links `[[ ]]`, backlinks, sem lock-in) com a ideia de
 propriedades do Notion, mantendo os arquivos como fonte da verdade.
 
-**Status:** Fases 1 e 1.5, somente leitura de notas. O SQLite é apenas um índice
-e pode ser apagado e reconstruído a qualquer momento.
+**Status:** Fases 1, 1.5, 3 (Databases) e escrita de notas (criação e edição
+completa pela UI). O SQLite é apenas um índice e pode ser apagado e
+reconstruído a qualquer momento.
 
 ## O que já funciona
 
-- Indexação incremental de uma vault em SQLite (schema v2).
+- Indexação incremental de uma vault em SQLite (schema v4).
 - Extração de título, tags, propriedades e links `[[Alvo]]`, `[[Alvo|alias]]`,
   `[[Alvo#seção]]`, `[[pasta/Nota]]` e `[[Nota.md]]`.
 - Embeds `![[arquivo]]` e links em code fences/crases inline são ignorados.
@@ -20,6 +21,11 @@ e pode ser apagado e reconstruído a qualquer momento.
 - Grafo global (`/graph`) com filtros de tag/pasta, órfãos, nós não resolvidos e
   truncamento; grafo local (`/graph/local`) por BFS não direcionado.
 - API HTTP local com notas, tags, backlinks, busca, grafo e rebuild do índice.
+- Escrita de notas: criação (`POST /notes`) e edição de título, corpo, tags e
+  propriedades (`PUT /notes/{path}`) com escrita atômica, `If-Match`/ETag e
+  round-trip de frontmatter via `ruamel.yaml`.
+- Databases `.vbase` (Fase 3): propriedades tipadas, filtros e views Tabela,
+  Kanban e Calendário na UI.
 - Reindexação automática ao subir a aplicação.
 - Watcher opcional com debounce, e `PollingObserver` para bind mounts no Docker Desktop.
 - Caminhos validados contra path traversal e symlinks para fora da vault; symlinks
@@ -62,13 +68,19 @@ Mais detalhes em [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) e decisões em
 | --- | --- | --- |
 | `GET` | `/health` | Status da API. |
 | `GET` | `/notes` | Lista notas. Filtro opcional: `?tag=dev`. |
-| `GET` | `/notes/{path}` | Detalhe da nota: corpo, tags, props e links. |
+| `POST` | `/notes` | Cria uma nota (título, pasta/path, tags e corpo); não sobrescreve (`409`). |
+| `GET` | `/notes/{path}` | Detalhe da nota: corpo, tags, props, links e `version`/`ETag`. |
+| `PUT` | `/notes/{path}` | Atualiza título, corpo, tags e propriedades. Exige `If-Match` (`428`/`412`). |
+| `PATCH` | `/notes/{path}/properties` | Atualiza propriedades pontuais via database. Exige `If-Match`. |
 | `GET` | `/notes/{path}/backlinks` | Notas que apontam para ela. |
 | `GET` | `/tags` | Lista de tags únicas. |
 | `GET` | `/search` | Busca full-text. Params: `q`, `tag`, `limit` (1–50), `offset`. |
 | `GET` | `/graph` | Grafo da vault. Params: `tag`, `folder`, `include_unresolved`, `include_orphans`, `max_nodes` (1–10000). |
 | `GET` | `/graph/local` | Subgrafo por BFS. Params: `path`, `depth` (1–3). |
+| `GET` | `/databases` | Lista databases `.vbase`; `POST` cria e `PUT /databases/{path}` atualiza. |
+| `GET` | `/databases/{path}/rows` | Consulta linhas de uma view; `POST` cria linha. |
 | `POST` | `/index/rebuild` | Reconstrói o índice a partir da vault. |
+| `GET` | `/version` | Versão única do VaultBase. |
 
 Caminhos são relativos à vault e usam `/`, por exemplo `sub/nota.md`.
 A documentação interativa fica em `http://127.0.0.1:8000/docs`.
@@ -103,6 +115,14 @@ curl http://127.0.0.1:8000/health
 curl http://127.0.0.1:8000/notes
 curl "http://127.0.0.1:8000/notes?tag=projeto"
 curl http://127.0.0.1:8000/notes/ideia.md
+curl -X POST http://127.0.0.1:8000/notes \
+  -H 'Content-Type: application/json' \
+  -d '{"title": "Nova nota", "folder": "Projetos", "body": "Conteúdo"}'
+# Atualize usando o ETag devolvido pelo GET/POST anterior:
+curl -X PUT http://127.0.0.1:8000/notes/ideia.md \
+  -H 'Content-Type: application/json' \
+  -H 'If-Match: "<etag>"' \
+  -d '{"title": "Ideia", "body": "Novo corpo", "tags": ["projeto"]}'
 curl http://127.0.0.1:8000/notes/ideia.md/backlinks
 curl http://127.0.0.1:8000/tags
 curl "http://127.0.0.1:8000/search?q=obsidian&limit=10"
@@ -131,12 +151,13 @@ YAML inválido em uma nota gera aviso de log e não derruba a indexação das de
 | --- | --- |
 | `notes` | `path`, `stem`, `title`, `body`, `updated_at`. |
 | `tags` | `note_path` + `tag`. |
-| `props` | `note_path` + `key` + `value` em texto (listas/dicts/datas serializados). |
+| `props` | `note_path` + `key` + valor tipado em colunas indexadas (`value_text`, `value_num`, `value_date`). |
 | `links` | `source_path` + `target` cru, sem alias/seção. |
+| `databases` | Definições `.vbase` (`path`, `name`, `definition_json`, `errors_json`). |
 | `notes_fts` | Tabela virtual FTS5 (`path UNINDEXED`, `title`, `body`), ligada por `notes.rowid`. |
 
 As tabelas filhas usam `ON DELETE CASCADE`. O schema é versionado por
-`PRAGMA user_version` (atual: 2); quando a versão muda, o índice (incluindo FTS
+`PRAGMA user_version` (atual: 4); quando a versão muda, o índice (incluindo FTS
 e triggers) é recriado. Nunca se roda `VACUUM` no índice.
 
 ## Desenvolvimento
@@ -177,38 +198,36 @@ tipadas, embeddings, agentes, MCP, autenticação e UI.
 
 ## Instalação
 
-### Arch Linux (AUR)
+### Arch Linux — pacote nativo (.pkg.tar.zst)
 
-O pacote `vaultbase-bin` está disponível no AUR e é construído a partir do
-`.deb` da release publicada no GitHub:
+O CI compila e empacota o VaultBase nativamente em um container Arch Linux
+(`build-arch`). Baixe o pacote da release e instale com `pacman`:
 
 ```bash
-# Com yay
-yay -S vaultbase-bin
-
-# Com paru
-paru -S vaultbase-bin
+sudo pacman -U vaultbase-bin-<versão>-1-x86_64.pkg.tar.zst
 ```
 
-Ou construa manualmente:
+### Arch Linux — AUR (opcional)
+
+O repositório mantém o `PKGBUILD` em `packaging/aur/vaultbase-bin`
+(construído a partir do `.deb` da release publicada no GitHub). Se o pacote
+for publicado no AUR, use `yay -S vaultbase-bin` ou `paru -S vaultbase-bin`;
+caso contrário, construa localmente:
 
 ```bash
-git clone https://aur.archlinux.org/vaultbase-bin.git
-cd vaultbase-bin
+git clone https://github.com/gabrielnmaia-dev/VaultBase.git
+cd VaultBase/packaging/aur/vaultbase-bin
 makepkg -si
 ```
-
-> **Licença:** o campo `license` do PKGBUILD está com `CHANGEME` até o
-> mantenedor definir a licença (ver `docs/LICENSE_DECISION.md`).
 
 ### Linux — AppImage
 
 1. Baixe o `.AppImage` da [GitHub Release](https://github.com/gabrielnmaia-dev/VaultBase/releases).
-2. Torne executável: `chmod +x VaultBase-<versão>-x86_64.AppImage`.
-3. Execute: `./VaultBase-<versão>-x86_64.AppImage`.
+2. Torne executável: `chmod +x vaultbase-<versão>-amd64.AppImage`.
+3. Execute: `./vaultbase-<versão>-amd64.AppImage`.
 
 > **FUSE 2:** o AppImage requer `fuse2`/`libfuse2`. Se o sistema tiver apenas
-> FUSE 3, use o `.deb` como alternativa.
+> FUSE 3, use o pacote nativo (`pacman -U`) ou o `.deb` como alternativa.
 
 ### Linux — .deb (Debian/Ubuntu)
 
@@ -218,7 +237,7 @@ sudo apt install ./vaultbase-<versão>-amd64.deb
 
 ### Windows — instalador NSIS (.exe)
 
-1. Baixe o `.exe` da [GitHub Release](https://github.com/gabrielnmaia-dev/VaultBase/releases).
+1. Baixe `vaultbase-<versão>-x64-setup.exe` da [GitHub Release](https://github.com/gabrielnmaia-dev/VaultBase/releases).
 2. Execute o instalador (instala por usuário, sem direitos de administrador).
 
 > **SmartScreen:** o instalador não é assinado (fora de escopo). O Windows pode

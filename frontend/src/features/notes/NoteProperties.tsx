@@ -5,19 +5,23 @@ export function NoteProperties({ note }: { note: NoteDetail }) {
   const entries = Object.entries(note.props);
 
   if (entries.length === 0) {
-    return <p className="text-xs text-muted">Esta nota não tem propriedades.</p>;
+    return (
+      <p className="text-xs text-muted">
+        Nenhuma propriedade personalizada. Use “Editar nota” para adicionar.
+      </p>
+    );
   }
 
   return (
-    <div className="space-y-3">
+    <dl className="space-y-2.5">
       {entries.map(([key, value]) => {
-        // TODO: tipos de propriedade ainda não foram definidos no backend;
-        // por ora inferimos JSON de lista na apresentação (ver BACKEND_GAPS.md).
+        // O contrato ainda entrega props como texto; listas em JSON viram chips
+        // apenas na apresentação (ver docs/BACKEND_GAPS.md).
         const list = parseListProp(value);
         return (
           <div
             key={key}
-            className="grid grid-cols-[96px_minmax(0,1fr)] items-start gap-2"
+            className="grid grid-cols-[minmax(80px,140px)_minmax(0,1fr)] items-start gap-3"
           >
             <dt className="truncate font-mono text-[11px] text-subtle" title={key}>
               {key}
@@ -41,10 +45,6 @@ export function NoteProperties({ note }: { note: NoteDetail }) {
           </div>
         );
       })}
-      <p className="pt-1 text-[11px] leading-relaxed text-subtle">
-        Propriedades exibidas como texto; listas em JSON são mostradas como chips até os
-        tipos serem definidos no backend.
-      </p>
-    </div>
+    </dl>
   );
 }

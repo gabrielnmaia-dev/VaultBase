@@ -7,6 +7,7 @@ import {
   getDesktopDevApi,
   type RuntimeMode,
 } from '../../api/runtime';
+import { BrandLogo } from '../../components/BrandLogo';
 import { createTauriBridge } from './desktopBridge';
 import type { DesktopBridge } from './desktopBridge';
 import { VaultPathContext } from '../../app/vault-path-context';
@@ -161,9 +162,7 @@ export function DesktopGate({
   return (
     <main className="flex h-full items-center justify-center bg-bg px-6 text-fg">
       <section className="w-full max-w-md rounded-xl border border-border bg-panel p-7 shadow-lg">
-        <p className="mb-2 text-xs font-medium tracking-wider text-accent uppercase">
-          VaultBase
-        </p>
+        <BrandLogo size="lg" className="mb-5" />
         {view.kind === 'starting' ? (
           <>
             <h1 className="text-xl font-semibold">Iniciando…</h1>

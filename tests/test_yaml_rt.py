@@ -1,4 +1,8 @@
-from app.core.yaml_rt import dump_vbase_roundtrip, update_frontmatter
+from app.core.yaml_rt import (
+    dump_vbase_roundtrip,
+    update_frontmatter,
+    update_note_content,
+)
 
 
 def test_update_frontmatter_preserves_comments_order_and_body():
@@ -23,7 +27,11 @@ def test_update_frontmatter_preserves_comments_order_and_body():
     assert "status: fazendo" in updated
     assert "prazo: '2026-12-31'" in updated or "prazo: 2026-12-31" in updated
     assert updated.endswith("\nCorpo **preservado** exatamente.\nLinha 2.\n")
-    assert updated.index("title:") < updated.index("status:") < updated.index("prioridade:")
+    assert (
+        updated.index("title:")
+        < updated.index("status:")
+        < updated.index("prioridade:")
+    )
 
 
 def test_update_frontmatter_unset_removes_key():
@@ -86,7 +94,12 @@ def test_dump_vbase_roundtrip_preserves_comments():
             "status": {"type": "select", "options": ["ideia", "fazendo", "feito"]}
         },
         "views": [
-            {"id": "tabela", "name": "Tabela", "type": "table", "columns": ["title", "status"]}
+            {
+                "id": "tabela",
+                "name": "Tabela",
+                "type": "table",
+                "columns": ["title", "status"],
+            }
         ],
     }
     dumped = dump_vbase_roundtrip(raw, new_def)
@@ -95,3 +108,47 @@ def test_dump_vbase_roundtrip_preserves_comments():
     assert "# onde ficam as notas" in dumped
     assert "tag: projeto" in dumped
     assert "feito" in dumped
+
+
+def test_update_note_content_creates_new_note_without_parsing_body():
+    body = "---\ntitle: literal\n---\nTexto"
+
+    created = update_note_content(
+        "", updates={"title": "Nova", "tags": ["dev"]}, body=body
+    )
+
+    assert created.startswith("---\ntitle: Nova\ntags:\n  - dev\n---\n")
+    assert created.endswith(body + "\n")
+
+
+def test_update_note_content_replaces_body_and_preserves_comments():
+    raw = (
+        "---\n"
+        "# comentário principal\n"
+        "title: Minha Nota\n"
+        "status: ideia  # comentário inline\n"
+        "---\n"
+        "\n"
+        "Corpo antigo.\n"
+    )
+
+    updated = update_note_content(
+        raw,
+        updates={"title": "Novo título", "tags": ["dev"]},
+        body="Linha 1\nLinha 2",
+    )
+
+    assert "# comentário principal" in updated
+    assert "# comentário inline" in updated
+    assert "title: Novo título" in updated
+    assert "status: ideia" in updated
+    assert updated.endswith("---\nLinha 1\nLinha 2\n")
+    assert "Corpo antigo" not in updated
+
+
+def test_update_note_content_preserves_crlf_and_empty_body():
+    raw = "---\r\ntitle: Nota\r\n---\r\nCorpo\r\n"
+
+    updated = update_note_content(raw, updates={}, body="")
+
+    assert updated == "---\r\ntitle: Nota\r\n---\r\n"

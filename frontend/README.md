@@ -1,9 +1,10 @@
 # VaultBase — frontend
 
-Front web **somente leitura** do VaultBase: lista de notas, busca global
-(Ctrl/Cmd+K), leitura de Markdown com propriedades, wikilinks, backlinks e
+Front web do VaultBase: lista de notas, busca global (Ctrl/Cmd+K), leitura e
+**edição completa** de Markdown (título, corpo, tags e propriedades),
+criação de notas, Databases (Tabela/Kanban/Calendário), wikilinks, backlinks e
 grafos global e local. Conversa com o backend FastAPI existente por HTTP em
-`/api`, sem CORS e sem tocar nos arquivos da vault.
+`/api`, sem CORS e sem tocar diretamente nos arquivos da vault.
 
 ## Requisitos
 
@@ -61,28 +62,38 @@ proxy.
 O app usa rotas por hash (recarregam e suportam voltar/avançar sem reescrita
 no servidor):
 
-- `#/` — início, com atalho para o grafo.
+- `#/` — início, com notas recentes, criação de nota e atalho para o grafo.
 - `#/note/<caminho codificado>` — nota aberta; ex.: `#/note/ideia.md`.
   Caminhos com `/` são codificados por segmento (preservando as barras).
+- `#/database/<caminho codificado>` — database `.vbase`.
 - `#/graph` (e `#/graph?from=<caminho>`) — grafo global.
 
 Na interface:
 
-- **Sidebar:** filtro por tag (`GET /tags` + `GET /notes?tag=`), lista de
-  notas e botão **Reindexar** (`POST /index/rebuild`, com feedback e
-  invalidação das queries). Em telas <= 900 px vira drawer (fecha com Escape,
-  botão ou backdrop).
+- **Sidebar:** marca VaultBase, navegação (Início/Grafo), botão **Nova nota**,
+  filtro por tag (`GET /tags` + `GET /notes?tag=`), lista de notas e botão
+  **Reindexar** (`POST /index/rebuild`, com feedback e invalidação das
+  queries). Em telas <= 900 px vira drawer (fecha com Escape, botão ou
+  backdrop).
 - **Busca:** `Ctrl+K`/`Cmd+K` abre a paleta (Radix Dialog); debounce de ~250 ms,
   navegação por ↑/↓/Enter, snippet exibido como texto puro, estados de
   carregando/vazio/erro com retry.
-- **Nota:** Markdown com `react-markdown` + `remark-gfm` (sem HTML cru),
-  chips de tags, propriedades (listas JSON inferidas como chips; demais valores
-  como texto) e wikilinks `[[Alvo]]`, `[[Alvo|alias]]`, `[[Alvo#seção]]`
-  ignorando code fences e crases inline. Links resolvidos navegam; não
-  resolvidos ganham estilo próprio e não navegam.
-- **Painel direito:** abas **Backlinks** (links clicáveis), **Grafo local**
-  (profundidade 1–3, `/graph/local`, reutiliza o canvas do grafo) e
-  **Propriedades**. Abaixo de 900 px vira uma seção após a nota.
+- **Nota (leitura por blocos):** cabeçalho com ações visíveis **Editar nota**
+  e **Nova nota**, corpo Markdown com `react-markdown` + `remark-gfm` (sem
+  HTML cru), chips de tags e propriedades separadas em blocos. Wikilinks
+  `[[Alvo]]`, `[[Alvo|alias]]`, `[[Alvo#seção]]` ignorando code fences e
+  crases inline; resolvidos navegam, não resolvidos não navegam.
+- **Criação de nota:** `CreateNoteDialog` (aberto pela sidebar, topbar ou
+  home) com título, pasta, tags, corpo e preview do caminho final; envia
+  `POST /notes`, mostra erros e abre a nota criada.
+- **Edição de nota:** `NoteEditor` edita título, corpo, tags e propriedades
+  (`set`/`unset`), com toolbar de Markdown, `Ctrl/Cmd+S`, indicador de
+  alterações não salvas, `Salvar alterações`/`Cancelar`, confirmação de
+  descarte e conflito `412` com opção de recarregar do disco. O `PUT
+  /notes/{path}` envia `If-Match` com a versão capturada ao entrar em edição.
+- **Painel direito (só na rota de nota):** abas **Backlinks** (links
+  clicáveis) e **Grafo local** (profundidade 1–3, `/graph/local`, reutiliza o
+  canvas do grafo). Abaixo de 900 px vira uma seção após a nota.
 - **Grafo global:** `react-force-graph-2d` com zoom/pan, clique em nó resolvido
   abre a nota, destaque de nó + vizinhos no hover e esmaecimento do restante,
   cor por primeira tag ou pasta, tamanho por `degree`, filtros de tag/pasta
@@ -102,9 +113,9 @@ Na interface:
 src/
 ├── api/          # cliente fetch, paths, errors, queryKeys, tipos e schema gerado
 ├── app/          # providers, roteador hash, tema, ErrorBoundary, AppShell
-├── components/   # layout (Sidebar, Topbar, RightPanel) e ícones SVG locais
+├── components/   # layout (Sidebar, Topbar, RightPanel), BrandLogo e ícones SVG locais
 ├── features/
-│   ├── notes/    # NoteView, Markdown, wikilinks, props
+│   ├── notes/    # NoteView, NoteEditor, CreateNoteDialog, Markdown, wikilinks, props
 │   ├── search/   # CommandPalette e useSearchNotes
 │   ├── backlinks/# painel de backlinks
 │   ├── graph/    # GraphPage, GraphCanvas, LocalGraphPanel
@@ -142,7 +153,9 @@ src/
   cobertos por testes com mocks, não por uma vault grande ao vivo.
 - O backend atual não devolve caminhos resolvidos de wikilinks no corpo
   (regra duplicada no cliente), não tem endpoint de pastas, não devolve tags em
-  `GET /notes`, não tipa `props`, não dá contadores no rebuild e não inclui não
-  resolvidos no grafo local. Detalhes em `docs/BACKEND_GAPS.md`.
+  `GET /notes`, não dá contadores no rebuild e não inclui não resolvidos no
+  grafo local. Criação e edição completa de notas já estão disponíveis em
+  `POST /notes` e `PUT /notes/{path}`; ainda não há endpoint de exclusão.
+  Detalhes em `docs/BACKEND_GAPS.md`.
 - O grafo local mostra mensagem de nota isolada quando há somente ela (comum
   na vault de exemplo, já que os alvos não existem).

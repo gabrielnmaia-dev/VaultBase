@@ -1,10 +1,9 @@
-name: Release — instaladores AppImage / deb / NSIS
+name: Release — instaladores AppImage / deb / pacman / NSIS
 
 on:
   push:
     branches: [main]
-  release:
-    types: [created]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       dry_run:
@@ -42,28 +41,15 @@ concurrency:
 #   actions/upload-artifact@v4   -> ea165f8d65b6e75b540449e92b4886f43607fa02
 #   actions/download-artifact@v4 -> d3f86a106a0bac45b974a628896c90dbdf5c8093
 
-# Determina se este eh um fluxo de release (tag v* ou release created)
-# vs fluxo de ensaio (workflow_dispatch com dry_run=true ou tag rc)
-env:
-  IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
-  TAG_NAME: ${{ github.ref_name }}
-
 jobs:
   check-versions:
     name: Verifica versao unica
-    # So roda em tags v* (release) ou workflow_dispatch com tag informada.
-    # Em push para main nao roda (nao faz sentido comparar com 'main').
-    if: >
-      startsWith(github.ref, 'refs/tags/v') ||
-      (github.event_name == 'workflow_dispatch' && github.inputs.tag != '')
     runs-on: ubuntu-22.04
-    strategy:
-      fail-fast: false
     steps:
       - name: Checkout do repositorio
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
-          ref: ${{ github.inputs.tag || github.ref }}
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - name: Instalar Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
@@ -71,19 +57,22 @@ jobs:
           python-version: "3.12"
 
       - name: Verifica versoes consistentes
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG_REF="${{ github.inputs.tag || github.ref_name }}"
-          # Remove prefixo v se houver
-          TAG_VERSION="${TAG_REF#v}"
-          python scripts/check_versions.py "v${TAG_VERSION}"
-
-      - name: Aviso se licenca ainda nao definida (CHANGEME)
-        run: |
-          if grep -q "CHANGEME" LICENSE 2>/dev/null; then
-            echo "AVISO: LICENSE ainda contem CHANGEME. Defina a licenca antes de publicar." >&2
+          # Usa a tag informada no workflow_dispatch ou a tag do ref atual.
+          # Em push para main (sem tag), valida apenas a consistencia interna.
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG_REF="${INPUT_TAG}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_REF="${GITHUB_REF_NAME}"
+          else
+            TAG_REF=""
           fi
-          if grep -q "CHANGEME" packaging/aur/vaultbase-bin/PKGBUILD 2>/dev/null; then
-            echo "AVISO: PKGBUILD do AUR ainda contem license=CHANGEME. Defina a licenca antes de publicar no AUR." >&2
+          if [ -n "${TAG_REF}" ]; then
+            python scripts/check_versions.py "${TAG_REF}"
+          else
+            python scripts/check_versions.py
           fi
 
   test:
@@ -99,7 +88,7 @@ jobs:
       - name: Checkout do repositorio
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
-          ref: ${{ github.inputs.tag || github.ref }}
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - name: Cache do pip (backend)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
@@ -112,25 +101,6 @@ jobs:
         with:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package-lock.json') }}
-
-      - name: Cache do cargo (Rust/Tauri)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            frontend/src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('frontend/src-tauri/Cargo.lock') }}
-
-      - name: Instalar dependencias do sistema (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          if command -v pacman >/dev/null 2>&1; then
-            pacman -Syu --noconfirm python python-pip sqlite base-devel
-          else
-            apt-get update -y
-            apt-get install -y --no-install-recommends python3 python3-pip python3-venv sqlite3
-          fi
 
       - name: Instalar Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
@@ -149,12 +119,16 @@ jobs:
       - name: Resumo do backend em caso de falha
         if: failure()
         run: |
-          echo "## Falha no backend (pytest) — ${{ runner.os }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Ultima linha do passo.log:" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          tail -80 passo.log >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "## Falha no backend (pytest) — ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f passo.log ]; then
+            echo "Ultimas linhas do passo.log:" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -80 passo.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "A falha ocorreu antes da execucao do pytest (sem passo.log)." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload do log do backend (se falhar)
         if: failure()
@@ -162,6 +136,7 @@ jobs:
         with:
           name: log-backend-${{ matrix.os }}
           path: passo.log
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Instalar Node
@@ -181,12 +156,16 @@ jobs:
       - name: Resumo do frontend em caso de falha
         if: failure()
         run: |
-          echo "## Falha no frontend (vitest) — ${{ runner.os }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Ultima linha do passo.log:" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          tail -80 passo.log >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "## Falha no frontend (vitest) — ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f passo.log ]; then
+            echo "Ultimas linhas do passo.log:" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -80 passo.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "A falha ocorreu antes da execucao do vitest (sem passo.log)." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload do log do frontend (se falhar)
         if: failure()
@@ -194,6 +173,7 @@ jobs:
         with:
           name: log-frontend-${{ matrix.os }}
           path: passo.log
+          if-no-files-found: ignore
           retention-days: 7
 
   build:
@@ -206,19 +186,16 @@ jobs:
         include:
           - os: ubuntu-22.04
             format: appimage
-            tauri_target: appimage
           - os: ubuntu-22.04
             format: deb
-            tauri_target: deb
           - os: windows-latest
             format: nsis
-            tauri_target: nsis
 
     steps:
       - name: Checkout do repositorio
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
-          ref: ${{ github.inputs.tag || github.ref }}
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - name: Cache do pip (backend)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
@@ -244,24 +221,12 @@ jobs:
       - name: Instalar dependencias do sistema (Linux)
         if: runner.os == 'Linux'
         run: |
-          if command -v pacman >/dev/null 2>&1; then
-            pacman -Syu --noconfirm \
-              base-devel curl wget openssl gtk3 webkit2gtk-4.1 libappindicator-gtk3 \
-              librsvg fuse2 dpkg
-          else
-            apt-get update -y
-            apt-get install -y --no-install-recommends \
-              build-essential curl wget libssl-dev libgtk-3-dev \
-              libwebkit2gtk-4.0-dev libayatana-appindicator3-dev librsvg2-dev \
-              fuse2 libfuse2 dpkg-deb
-            wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
-              -O /usr/local/bin/appimagetool
-            chmod +x /usr/local/bin/appimagetool
-          fi
-
-      - name: Instalar NSIS (Windows)
-        if: matrix.os == 'windows-latest'
-        run: choco install nsis -y --no-progress
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file patchelf \
+            libssl-dev libgtk-3-dev libxdo-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libfuse2 dpkg-dev
 
       - name: Instalar Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
@@ -293,32 +258,136 @@ jobs:
       - name: Construir sidecar (PyInstaller)
         run: python scripts/build_sidecar.py
 
-      # ---- Construir o front (antes do tauri build) ----
-      - name: Construir o front (producao)
-        run: npm run build --prefix frontend
-
-      # ---- Construir o app Tauri (target por plataforma) ----
-      - name: Build Tauri (${{ matrix.tauri_target }})
-        run: npx tauri build --target ${{ matrix.tauri_target }}
+      # ---- Construir o app Tauri (bundle por plataforma) ----
+      - name: Build Tauri (${{ matrix.format }})
+        run: npx tauri build --bundles ${{ matrix.format }} --ci
         working-directory: frontend
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+
+      # ---- Padroniza nomes dos artefatos em dist/ ----
+      - name: Preparar artefatos
+        run: |
+          set -euo pipefail
+          VERSION=$(grep '^__version__ = ' app/__version__.py | cut -d'"' -f2)
+          mkdir -p dist
+          case "${{ matrix.format }}" in
+            appimage)
+              SRC=$(find frontend/src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print -quit)
+              cp "${SRC}" "dist/vaultbase-${VERSION}-amd64.AppImage"
+              ;;
+            deb)
+              SRC=$(find frontend/src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print -quit)
+              cp "${SRC}" "dist/vaultbase-${VERSION}-amd64.deb"
+              ;;
+            nsis)
+              SRC=$(find frontend/src-tauri/target/release/bundle/nsis -maxdepth 1 -type f -name '*.exe' -print -quit)
+              cp "${SRC}" "dist/vaultbase-${VERSION}-x64-setup.exe"
+              ;;
+            *)
+              echo "Formato desconhecido: ${{ matrix.format }}" >&2
+              exit 1
+              ;;
+          esac
+          ls -lh dist
 
       # ---- Upload de artefatos ----
       - name: Upload artefato (${{ matrix.format }})
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.4.0
         with:
-          name: vaultbase-${{ matrix.format }}-${{ matrix.os }}
+          name: vaultbase-${{ matrix.format }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-arch:
+    name: Build (Arch Linux / pacman)
+    needs: test
+    runs-on: ubuntu-22.04
+    container: archlinux:latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Instalar dependencias base (antes do checkout)
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed \
+            base-devel git curl wget file openssl gtk3 webkit2gtk-4.1 \
+            libsecret librsvg nodejs npm python python-pip rust
+
+      - name: Checkout do repositorio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Cache do pip (backend)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
+        with:
+          path: ~/.cache/pip
+          key: Linux-arch-pip-${{ hashFiles('requirements-dev.txt') }}
+
+      - name: Cache do npm (frontend)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
+        with:
+          path: ~/.npm
+          key: Linux-arch-npm-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: Cache do cargo (Rust/Tauri)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.4.0
+        with:
           path: |
-            frontend/src-tauri/target/release/bundle/**/*
-          if-no-files-found: warn
+            ~/.cargo/registry
+            ~/.cargo/git
+            frontend/src-tauri/target
+          key: Linux-arch-cargo-${{ hashFiles('frontend/src-tauri/Cargo.lock') }}
+
+      - name: Instalar dependencias Python (venv)
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Instalar dependencias Node
+        run: npm ci --prefix frontend
+
+      - name: Construir sidecar (PyInstaller)
+        run: .venv/bin/python scripts/build_sidecar.py
+
+      - name: Build Tauri (pacman)
+        run: npx tauri build --bundles pacman --ci
+        working-directory: frontend
+
+      - name: Empacotar com makepkg (Arch)
+        run: |
+          set -euo pipefail
+          VERSION=$(grep '^__version__ = ' app/__version__.py | cut -d'"' -f2)
+          useradd -m builder 2>/dev/null || true
+          rm -rf /home/builder/pkg
+          cp -r frontend/src-tauri/target/release/bundle/pacman /home/builder/pkg
+          chown -R builder:builder /home/builder/pkg
+          su - builder -c 'cd /home/builder/pkg && makepkg --noconfirm'
+          mkdir -p dist
+          cp "/home/builder/pkg/vaultbase-bin-${VERSION}-1-x86_64.pkg.tar.zst" dist/
+          ls -lh dist
+
+      - name: Upload artefato (pacman)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.4.0
+        with:
+          name: vaultbase-pacman
+          path: dist/
+          if-no-files-found: error
           retention-days: 7
 
   publish:
     name: Publica release no GitHub
-    needs: build
-    # So roda em tags v* (release de verdade). workflow_dispatch com dry_run=true pula.
+    needs: [build, build-arch]
+    # Roda em tags v* ou workflow_dispatch com tag informada,
+    # desde que dry_run nao seja "true".
     if: >
-      startsWith(github.ref, 'refs/tags/v') &&
-      github.inputs.dry_run != 'true'
+      (startsWith(github.ref, 'refs/tags/v') ||
+       (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')) &&
+      github.event.inputs.dry_run != 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -327,6 +396,7 @@ jobs:
       - name: Checkout do repositorio
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Baixa artefatos do build
@@ -340,8 +410,10 @@ jobs:
 
       - name: Gera SHA256SUMS.txt
         run: |
+          set -euo pipefail
           cd dist
-          sha256sum * > SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
           cd ..
 
       - name: Instala gh CLI (ja disponível no GitHub Actions)
@@ -350,26 +422,31 @@ jobs:
 
       - name: Extrai versao da tag
         id: version
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG=${GITHUB_REF_NAME#v}
-          echo "version=$TAG" >> $GITHUB_OUTPUT
+          TAG_REF="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          TAG="${TAG_REF#v}"
+          echo "version=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Determina se e pre-release (tag rc/beta/alpha)
         id: prerelease
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="v${{ steps.version.outputs.version }}"
           if echo "${TAG}" | grep -qE '\-(rc|beta|alpha)\.'; then
-            echo "is_prerelease=true" >> $GITHUB_OUTPUT
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
           else
-            echo "is_prerelease=false" >> $GITHUB_OUTPUT
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Cria ou atualiza a GitHub Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION=${{ steps.version.outputs.version }}
-          TAG="v${VERSION}"
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          TAG="${{ steps.version.outputs.tag }}"
           IS_PRERELEASE="${{ steps.prerelease.outputs.is_prerelease }}"
           # Corpo da release a partir da secao do CHANGELOG
           RELEASE_BODY=$(awk "/^## \[${VERSION}\]/,/^## \[/" CHANGELOG.md | head -n -1)
@@ -389,7 +466,8 @@ jobs:
               ${PRERELEASE_FLAG}
           fi
           # Faz upload dos artefatos e checksums
-          gh release upload "${TAG}" dist/SHA256SUMS.txt dist/* --clobber
+          mapfile -t FILES < <(find dist -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%p\n' | sort)
+          gh release upload "${TAG}" dist/SHA256SUMS.txt "${FILES[@]}" --clobber
 
   arch-package-test:
     name: Teste do pacote AUR no container Arch
@@ -397,16 +475,22 @@ jobs:
     # So roda em tags v* (release de verdade) ou workflow_dispatch com tag.
     # Pula em tags de pre-release (rc/beta/alpha).
     if: >
-      startsWith(github.ref, 'refs/tags/v') &&
-      !contains(github.ref_name, '-rc.') &&
-      !contains(github.ref_name, '-beta.') &&
-      !contains(github.ref_name, '-alpha.')
+      (startsWith(github.ref, 'refs/tags/v') ||
+       (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')) &&
+      !contains(github.event.inputs.tag || github.ref_name, '-rc.') &&
+      !contains(github.event.inputs.tag || github.ref_name, '-beta.') &&
+      !contains(github.event.inputs.tag || github.ref_name, '-alpha.')
     runs-on: ubuntu-22.04
     container: archlinux:latest
     permissions:
       contents: read
 
     steps:
+      - name: Instalar git e curl antes do checkout
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed git curl
+
       - name: Checkout do repositorio
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
@@ -414,13 +498,12 @@ jobs:
 
       - name: Extrair versao da tag
         id: version
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG="${{ github.ref_name }}"
-          if [[ -z "${TAG}" ]]; then
-            TAG="${{ inputs.tag }}"
-          fi
+          TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
           TAG="${TAG#v}"
-          echo "version=$TAG" >> $GITHUB_OUTPUT
+          echo "version=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Verificar se o .deb da tag existe no GitHub
         run: |
@@ -436,8 +519,9 @@ jobs:
 
       - name: Instalar dependencias do container
         run: |
-          pacman -Syu --noconfirm
-          pacman -S --noconfirm base-devel namcap git wget
+          pacman -S --noconfirm --needed \
+            base-devel namcap git wget \
+            gtk3 webkit2gtk-4.1 libsecret openssl
 
       - name: Criar usuario comum (makepkg nao roda como root)
         run: |
@@ -467,11 +551,9 @@ jobs:
           sudo -u builder bash -c "
             cd /home/builder/vaultbase-bin
             wget -q '${DEB_URL}' -O vaultbase-${VERSION}-amd64.deb
-            sha256sum vaultbase-${VERSION}-amd64.deb | awk \"{print \\\"sha256sums=('\\''\\$1\\'')\\\"}\" > hash.txt
-            cat hash.txt
-            # Substitui no PKGBUILD
-            sed -i \"s/^sha256sums=.*/\$(cat hash.txt)/\" PKGBUILD
-          '
+            HASH=\$(sha256sum vaultbase-${VERSION}-amd64.deb | awk '{print \$1}')
+            sed -i \"s/^sha256sums=.*/sha256sums=('\${HASH}')/\" PKGBUILD
+          "
 
       - name: Construir pacote com makepkg
         run: |
@@ -532,7 +614,7 @@ jobs:
           echo "=== /health com token ==="
           curl -s -o /dev/null -w "HTTP %{http_code}\n" -H "Authorization: Bearer testtoken123" http://127.0.0.1:19876/health || true
           echo "=== /version ==="
-          curl -s http://127.0.0.1:19876/version || true
+          curl -s -H "Authorization: Bearer testtoken123" http://127.0.0.1:19876/version || true
           kill $BACKEND_PID 2>/dev/null || true
           wait $BACKEND_PID 2>/dev/null || true
           rm -rf "${VAULT_DIR}"
@@ -547,7 +629,7 @@ jobs:
           BACKEND_PID=$!
           sleep 4
           # Criar nota via API
-          curl -s -X POST http://127.0.0.1:19876/notes \
+          curl -s -X POST http://127.0.0.1:19877/notes \
             -H "Authorization: Bearer testtoken123" \
             -H "Content-Type: application/json" \
             -d '{"path": "Projetos/nota2.md", "title": "Nota 2", "body": "# Nota 2"}' || true

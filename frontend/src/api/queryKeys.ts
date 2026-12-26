@@ -17,18 +17,24 @@ import type { DatabaseRowsParams, GraphParams } from './client';
  * um rebuild sem depender de strings soltas espalhadas pelos componentes.
  */
 export const queryKeys = {
+  notesPrefix: ['notes'] as const,
   notes: (tag?: string) => ['notes', tag ?? null] as const,
   note: (path: string) => ['note', path] as const,
+  backlinksPrefix: ['backlinks'] as const,
   backlinks: (path: string) => ['backlinks', path] as const,
   tags: ['tags'] as const,
+  searchPrefix: ['search'] as const,
   search: (q: string, tag?: string, limit = 20) =>
     ['search', q, tag ?? null, limit] as const,
+  graphPrefix: ['graph'] as const,
   graph: (params: GraphParams) => ['graph', params] as const,
+  localGraphPrefix: ['local-graph'] as const,
   localGraph: (path: string, depth: number) => ['local-graph', path, depth] as const,
   databases: ['databases'] as const,
   database: (path: string) => ['database', path] as const,
   databaseRowsPrefix: (path: string) => ['database-rows', path] as const,
-  databaseRows: (params: DatabaseRowsParams) => ['database-rows', params.path, params] as const,
+  databaseRows: (params: DatabaseRowsParams) =>
+    ['database-rows', params.path, params] as const,
 };
 
 export const notesQueryOptions = (tag?: string) =>

@@ -84,3 +84,117 @@ def test_rebuild_is_idempotent(indexed):
 
     assert conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 3
     assert conn.execute("SELECT COUNT(*) FROM links").fetchone()[0] == 2
+
+
+def test_create_note_derives_safe_path_and_reindexes(indexed):
+    conn, vault = indexed
+
+    created = notes.create_note(
+        conn,
+        vault,
+        title="Plano: 2026/Q1?",
+        folder="Projetos/2026",
+        body="Primeiro rascunho",
+        tags=["dev", " dev ", "planejamento"],
+    )
+
+    assert created["path"] == "Projetos/2026/Plano 2026Q1.md"
+    assert created["title"] == "Plano: 2026/Q1?"
+    assert created["tags"] == ["dev", "planejamento"]
+    assert created["body"] == "Primeiro rascunho"
+    assert (
+        (vault / created["path"])
+        .read_text(encoding="utf-8")
+        .endswith("Primeiro rascunho\n")
+    )
+    assert any(row["path"] == created["path"] for row in notes.list_notes(conn))
+
+
+def test_create_note_keeps_literal_body_even_if_it_starts_with_frontmatter(indexed):
+    conn, vault = indexed
+    body = "---\ntitle: não é frontmatter\n---\nTexto literal"
+
+    created = notes.create_note(conn, vault, title="Literal", body=body)
+
+    assert created["title"] == "Literal"
+    assert created["body"] == body
+    assert created["props"] == {}
+
+
+def test_create_note_rejects_folder_that_is_a_file(indexed):
+    conn, vault = indexed
+
+    with pytest.raises(notes.InvalidNote):
+        notes.create_note(conn, vault, title="Nova", folder="alvo.md")
+
+
+def test_create_note_never_overwrites_existing(indexed):
+    conn, vault = indexed
+    original = (vault / "alvo.md").read_text(encoding="utf-8")
+
+    with pytest.raises(notes.NoteAlreadyExists):
+        notes.create_note(conn, vault, title="Outro", rel_path="alvo.md")
+
+    assert (vault / "alvo.md").read_text(encoding="utf-8") == original
+
+
+def test_update_note_preserves_frontmatter_and_reindexes(indexed):
+    conn, vault = indexed
+    detail = notes.get_note(conn, vault, "nota.md")
+
+    updated = notes.update_note(
+        conn,
+        vault,
+        "nota.md",
+        title="Título novo",
+        body="Agora cita [[Outra]]",
+        tags=["python", "novo"],
+        set_props={"status": "feito", "prazo": "2026-12-31"},
+        unset_props=["cliente"],
+        if_match=detail["version"],
+    )
+
+    assert updated["title"] == "Título novo"
+    assert updated["body"] == "Agora cita [[Outra]]"
+    assert updated["tags"] == ["novo", "python"]
+    assert updated["props"]["status"] == "feito"
+    assert updated["props"]["prazo"] == "2026-12-31"
+    assert updated["links"] == ["Outra"]
+    assert updated["version"] != detail["version"]
+    assert [row["path"] for row in notes.list_notes(conn, "novo")] == ["nota.md"]
+    assert notes.get_note(conn, vault, "nota.md")["title"] == "Título novo"
+
+
+def test_update_note_checks_required_data(indexed):
+    conn, vault = indexed
+
+    with pytest.raises(notes.PreconditionRequired):
+        notes.update_note(
+            conn,
+            vault,
+            "nota.md",
+            title="X",
+            body="Y",
+            tags=[],
+            if_match=None,
+        )
+    with pytest.raises(notes.VersionConflict):
+        notes.update_note(
+            conn,
+            vault,
+            "nota.md",
+            title="X",
+            body="Y",
+            tags=[],
+            if_match="0000000000000000",
+        )
+    with pytest.raises(notes.InvalidNote):
+        notes.update_note(
+            conn,
+            vault,
+            "nota.md",
+            title="   ",
+            body="Y",
+            tags=[],
+            if_match=notes.get_note(conn, vault, "nota.md")["version"],
+        )

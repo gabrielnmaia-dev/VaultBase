@@ -54,6 +54,7 @@ describe('DesktopGate', () => {
     expect(
       await screen.findByRole('heading', { name: 'Bem-vindo ao VaultBase' }),
     ).toBeVisible();
+    expect(screen.getByRole('img', { name: 'VaultBase' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Escolher vault' }));
 
     expect(await screen.findByText('App pronto (sessão 1)')).toBeVisible();

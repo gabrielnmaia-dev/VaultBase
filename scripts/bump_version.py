@@ -6,6 +6,7 @@ Uso:
 
 Atualiza:
 - frontend/package.json        (campo version)
+- frontend/package-lock.json   (raiz e packages[""])
 - frontend/src-tauri/tauri.conf.json  (campo version)
 - frontend/src-tauri/Cargo.toml  (campo version da [package])
 - frontend/src-tauri/Cargo.lock  (versao do pacote vaultbase)
@@ -55,6 +56,36 @@ def bump_package_json(version: str) -> None:
         r'"version":\s*"[^"]+"',
         f'"version": "{version}"',
     )
+
+
+def bump_package_lock(version: str) -> None:
+    path = ROOT_DIR / "frontend" / "package-lock.json"
+    if not path.is_file():
+        print(f"  aviso: {path} nao encontrado, pulando.")
+        return
+    text = path.read_text(encoding="utf-8")
+    # O lockfile tem duas ocorrencias da versao do proprio projeto (topo e
+    # packages[""]); as demais sao de dependencias e nao devem mudar.
+    text, n_top = re.subn(
+        r'(^  "name": "vaultbase-frontend",\n  "version": )"[^"]+"',
+        rf'\1"{version}"',
+        text,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    text, n_pkg = re.subn(
+        r'(\n    "": \{\n      "name": "vaultbase-frontend",\n      "version": )"[^"]+"',
+        rf'\1"{version}"',
+        text,
+        count=1,
+    )
+    if n_top == 0 or n_pkg == 0:
+        fail(
+            f"Nao foi possivel atualizar a versao raiz em {path} "
+            f"(topo={n_top}, packages[\"\"]={n_pkg})"
+        )
+    path.write_text(text, encoding="utf-8")
+    print(f"  atualizado {path}: versao raiz -> {version}")
 
 
 def bump_tauri_conf(version: str) -> None:
@@ -147,6 +178,7 @@ def main() -> None:
 
     print(f"Bumpando versao para {version} ...")
     bump_package_json(version)
+    bump_package_lock(version)
     bump_tauri_conf(version)
     bump_cargo_toml(version)
     bump_cargo_lock(version)
