@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 
-import { updateNote } from '../../api/client';
+import { ApiError, updateNote } from '../../api/client';
+import type { NoteDetail, NoteUpdate } from '../../api/types';
 import { NoteMarkdown } from './NoteMarkdown';
 
 /**
  * Editor de notas no estilo bloco de notas (notion/obsidian).
  *
- * Modo de edição com textarea à esquerda e preview Markdown à direita.
- * O salvamento é feito com Ctrl/Cmd+S ou botão "Salvar", enviando PUT
- * /notes/{path} com If-Match (concorrência otimista).
+ * A nota abre já editável: textarea à esquerda e prévia Markdown à direita
+ * (em telas largas). O salvamento é explícito (botão ou Ctrl/Cmd+S) e envia
+ * PUT /notes/{path} com If-Match (concorrência otimista).
  */
 interface NoteEditorProps {
   path: string;
@@ -16,8 +17,13 @@ interface NoteEditorProps {
   body: string;
   version: string;
   tags: string[];
-  onSave: () => void;
-  onCancel: () => void;
+  notes: { path: string }[];
+  onSaved: (note: NoteDetail) => void;
+  onReload: () => void;
+}
+
+function sameTags(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((tag, index) => tag === b[index]);
 }
 
 export function NoteEditor({
@@ -26,43 +32,48 @@ export function NoteEditor({
   body,
   version,
   tags,
-  onSave,
-  onCancel,
+  notes,
+  onSaved,
+  onReload,
 }: NoteEditorProps) {
   const [localTitle, setLocalTitle] = useState(title);
   const [localBody, setLocalBody] = useState(body);
   const [localTags, setLocalTags] = useState(tags);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [conflict, setConflict] = useState(false);
 
-  // Fecha o editor com Escape.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onCancel]);
+  const dirty =
+    localTitle !== title || localBody !== body || !sameTags(localTags, tags);
 
-  // Salva com Ctrl/Cmd + S.
   const handleSave = useCallback(async () => {
+    if (saving) return;
     setSaving(true);
     setSaveError(null);
+    setConflict(false);
+    const payload: NoteUpdate = {
+      title: localTitle,
+      body: localBody,
+      tags: localTags,
+    };
     try {
-      await updateNote(path, { title: localTitle, body: localBody, tags: localTags }, version);
-      onSave();
+      const updated = await updateNote(path, payload, version);
+      onSaved(updated);
     } catch (error: unknown) {
-      if (error instanceof Error) {
+      if (error instanceof ApiError && error.status === 412) {
+        setConflict(true);
+        setSaveError(
+          'A nota foi alterada em outro lugar (conflito de versão). Recarregue antes de salvar.',
+        );
+      } else if (error instanceof Error) {
         setSaveError(error.message);
       } else {
         setSaveError('Erro ao salvar a nota.');
       }
+    } finally {
       setSaving(false);
     }
-  }, [path, localTitle, localBody, localTags, version, onSave]);
+  }, [saving, localTitle, localBody, localTags, path, version, onSaved]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -76,65 +87,74 @@ export function NoteEditor({
 
   return (
     <div className="note-editor">
-      <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border bg-bg/50">
-        <div className="flex flex-1 gap-3">
+      <header className="note-editor-header">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
           <input
             type="text"
             value={localTitle}
             onChange={(event) => setLocalTitle(event.target.value)}
             placeholder="Título da nota"
-            className="flex-1 bg-transparent border-none text-[28px] font-semibold leading-tight tracking-tight text-fg placeholder-subtle focus:ring-0"
+            aria-label="Título da nota"
+            className="note-title-input"
           />
           <NotePropertiesChip tags={localTags} onChange={setLocalTags} />
         </div>
         <div className="flex items-center gap-2">
+          <span className="text-[11px] text-subtle" aria-live="polite">
+            {saving ? 'Salvando…' : dirty ? 'Alterações não salvas' : 'Salvo'}
+          </span>
           <button
             type="button"
-            onClick={onCancel}
-            className="px-3 py-1.5 rounded-lg border border-border text-sm font-medium text-subtle hover:bg-hover"
+            onClick={() => void handleSave()}
+            disabled={saving || !dirty}
+            className="rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg transition-colors hover:border-border-strong hover:bg-hover disabled:opacity-45"
+            title="Salvar (Ctrl/Cmd+S)"
           >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="px-4 py-1.5 rounded-lg bg-fg text-fg-inverse text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {saving ? 'Salvando…' : 'Salvar (Ctrl+S)'}
+            Salvar
           </button>
         </div>
       </header>
 
-      <div className="flex flex-col lg:flex-row h-[calc(100vh-14rem)]">
-        {/* Editor de texto */}
-        <div className="flex-1 border-r border-border bg-white/5 dark:bg-white/5">
+      {saveError ? (
+        <div role="alert" className="note-editor-error">
+          <span>{saveError}</span>
+          {conflict ? (
+            <button
+              type="button"
+              onClick={onReload}
+              className="ml-2 shrink-0 underline hover:text-fg"
+            >
+              Recarregar nota
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              setSaveError(null);
+              setConflict(false);
+            }}
+            className="ml-2 shrink-0 underline hover:text-fg"
+          >
+            Dispensar
+          </button>
+        </div>
+      ) : null}
+
+      <div className="note-editor-body">
+        <div className="note-editor-pane note-editor-input">
           <textarea
-            ref={textareaRef}
             value={localBody}
             onChange={(event) => setLocalBody(event.target.value)}
             placeholder="Escreva sua nota aqui…"
-            className="w-full h-full p-6 bg-transparent border-none text-fg placeholder-subtle focus:ring-0 resize-none"
+            aria-label="Corpo da nota"
+            className="note-textarea"
             spellCheck={false}
             onKeyDown={handleKeyDown}
           />
-          {saveError && (
-            <div className="p-4 border border-danger/30 bg-danger-soft text-danger text-sm">
-              {saveError}
-              <button
-                type="button"
-                onClick={() => setSaveError(null)}
-                className="ml-2 underline text-xs font-medium"
-              >
-                Dispensar
-              </button>
-            </div>
-          )}
         </div>
 
-        {/* Preview do Markdown */}
-        <div className="hidden lg:flex flex-1 overflow-y-auto p-6 bg-white/25 dark:bg-white/10">
-          <NoteMarkdown body={localBody} notes={[]} />
+        <div className="note-editor-pane note-editor-preview">
+          <NoteMarkdown body={localBody} notes={notes} />
         </div>
       </div>
     </div>
@@ -160,13 +180,21 @@ function NotePropertiesChip({ tags, onChange }: NotePropertiesChipProps) {
   }
 
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5">
       {tags.map((tag) => (
         <span
           key={tag}
-          className="rounded-full border border-tag-bg bg-tag-bg/70 px-2 py-0.5 text-[11px] font-medium text-tag-fg"
+          className="inline-flex items-center gap-1 rounded-full border border-border bg-tag-bg px-2 py-0.5 text-[11px] font-medium text-tag-fg"
         >
           {tag}
+          <button
+            type="button"
+            aria-label={`Remover tag ${tag}`}
+            onClick={() => onChange(tags.filter((item) => item !== tag))}
+            className="text-subtle hover:text-fg"
+          >
+            ×
+          </button>
         </span>
       ))}
       <input
@@ -180,7 +208,8 @@ function NotePropertiesChip({ tags, onChange }: NotePropertiesChipProps) {
           }
         }}
         placeholder="+ tag"
-        className="px-2 py-0.5 rounded border border-border text-xs text-subtle placeholder-subtle focus:ring-0 w-24"
+        aria-label="Adicionar tag"
+        className="w-20 rounded border border-border bg-transparent px-1.5 py-0.5 text-[11px] text-fg placeholder-subtle outline-none focus-visible:border-border-strong"
       />
     </div>
   );

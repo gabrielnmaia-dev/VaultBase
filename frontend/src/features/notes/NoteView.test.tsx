@@ -86,10 +86,77 @@ describe('NoteView', () => {
     first.unmount();
 
     renderNote('ok.md');
+    // A nota abre já editável: título no input, corpo na textarea e tags.
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Nota OK' })).toBeInTheDocument(),
+      expect(screen.getByRole('textbox', { name: 'Título da nota' })).toHaveValue(
+        'Nota OK',
+      ),
+    );
+    expect(screen.getByRole('textbox', { name: 'Corpo da nota' })).toHaveValue(
+      'Conteúdo com [[Outra]] e <script>x</script>',
     );
     expect(screen.getByText('dev')).toBeInTheDocument();
     expect(document.querySelector('script')).toBeNull();
+  });
+
+  it('salva a nota editada com PUT e If-Match e recarrega o cache', async () => {
+    const user = userEvent.setup();
+    let savedPayload: unknown = null;
+    let savedIfMatch: string | null = null;
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/notes')) {
+        return Promise.resolve(jsonResponse([{ path: 'ok.md', title: 'Nota OK' }]));
+      }
+      if (init?.method === 'PUT') {
+        savedPayload = JSON.parse(String(init.body));
+        savedIfMatch =
+          init.headers && typeof init.headers === 'object'
+            ? (init.headers as Record<string, string>)['If-Match'] ?? null
+            : null;
+        return Promise.resolve(
+          jsonResponse({
+            path: 'ok.md',
+            title: 'Nota editada',
+            body: 'Novo corpo',
+            updated_at: 2,
+            tags: ['dev'],
+            props: {},
+            links: [],
+            version: 'v2',
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          path: 'ok.md',
+          title: 'Nota OK',
+          body: 'Corpo original',
+          updated_at: 1,
+          tags: ['dev'],
+          props: {},
+          links: [],
+          version: 'v1',
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderNote('ok.md');
+    const titleInput = await screen.findByRole('textbox', { name: 'Título da nota' });
+    const bodyInput = screen.getByRole('textbox', { name: 'Corpo da nota' });
+
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Nota editada');
+    await user.clear(bodyInput);
+    await user.type(bodyInput, 'Novo corpo');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(savedPayload).not.toBeNull());
+    expect(savedPayload).toEqual({
+      title: 'Nota editada',
+      body: 'Novo corpo',
+      tags: ['dev'],
+    });
+    expect(savedIfMatch).toBe('"v1"');
   });
 });
