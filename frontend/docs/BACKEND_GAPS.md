@@ -100,3 +100,61 @@ used in that same thread.` em `app/deps.py:17` (`conn.close()`) e em
   transforma 5xx genérico em mensagem clara com retry. A fila evita o caso
   comum de uma aba, mas não protege múltiplas abas nem outros clientes; por
   isso a correção no backend continua necessária. Ver `docs/DECISIONS.md`.
+
+## 8. Mover/renomear arquivo de nota, lixeira e `dry_run` (redesign de UI)
+
+- **O que falta:** não existe endpoint de mover/renomear o arquivo da nota
+  (nem `dry_run`), de apagar/mandar para a lixeira, nem de atualizar wikilinks
+  de outras notas ao renomear. `PUT /notes/{path}` altera `title`/corpo/tags,
+  mas não o `path` do arquivo.
+- **Por que importa:** o redesign pede renomear título com confirmação usando
+  um "fluxo de mover com dry_run já existente" — esse fluxo não está no
+  contrato atual. Também pede "Mover/renomear", "Mover para a lixeira" e
+  "atualizar links ao renomear" nas configurações.
+- **Sugestão:** `POST /notes/{path}/move` com `{ new_path, dry_run, update_links }`
+  devolvendo prévia (afetados/colisões) e aplicando de forma atômica; endpoint
+  de lixeira configurável (`.trash/` já é ignorado pelo indexador).
+- **Fallback no front (proposto):** confirmação altera apenas `title` via
+  `PUT /notes/{path}` com `If-Match`; itens de mover arquivo/lixeira ficam
+  desabilitados com explicação até o backend oferecer os endpoints.
+
+## 9. Pastas: criar e listar
+
+- **O que falta:** não há `GET /folders` (já registrado no item 4) nem endpoint
+  para criar pasta vazia. A árvore pode ser derivada dos `path`s de `/notes`,
+  mas "nova pasta" não tem como persistir uma pasta sem nota.
+- **Por que importa:** a sidebar em árvore pede ação "nova pasta" e a ação
+  "nova nota" precisa da pasta selecionada/padrão.
+- **Sugestão:** `POST /folders {path}` e `GET /folders` (ou metadados da vault).
+- **Fallback no front (proposto):** criar a pasta implicitamente ao criar uma
+  nota com `folder` (o backend já aceita `folder` em `POST /notes`); pastas
+  vazias ficam para depois.
+
+## 10. Status/limpeza do índice e contagens
+
+- **O que falta:** `/index/rebuild` só devolve `{status:"ok"}`; não há status do
+  índice (nº de notas, último rebuild, erros) nem endpoint para limpar o
+  índice/DB local. `GET /databases` também não traz contagem de linhas.
+- **Por que importa:** Configurações > Vault precisa mostrar caminho, status,
+  último rebuild, nº de notas e botões "Reindexar" e "Limpar índice"; a seção
+  Databases da sidebar pede contagem por database.
+- **Sugestão:** `GET /index/status` (contadores e timestamp), `DELETE /index`
+  (ou rebuild limpo explícito) e `row_count` em `DatabaseSummary`.
+- **Fallback no front (proposto):** contar notas via `GET /notes` e linhas via
+  `GET /databases/{path}/rows?limit=1` (query leve, cacheada); "último rebuild"
+  vem do horário local da última chamada a `POST /index/rebuild`; "Limpar
+  índice" fica desabilitado com explicação.
+
+## 11. Caminho da vault e troca de vault no modo navegador
+
+- **O que falta:** a API não expõe o caminho da vault atual; no modo navegador
+  não existe ponte Tauri para escolher/trocar vault nem para abrir o
+  gerenciador de arquivos ou a pasta de logs.
+- **Por que importa:** a sidebar e Configurações > Vault mostram o caminho e
+  permitem trocar de vault; favoritos/padrões por vault precisam de uma chave
+  estável (hash do caminho).
+- **Sugestão/fallback:** no desktop, usar o caminho conhecido pelo
+  `DesktopGate`/ponte Tauri; no navegador, usar chave fixa `'navegador'` e
+  exibir "Vault local (navegador)" com troca desabilitada. Abrir pasta/logs e
+  "mostrar no gerenciador de arquivos" depende de comando/plugin Tauri (fora do
+  backend Python) — decidir na aprovação do plano.
