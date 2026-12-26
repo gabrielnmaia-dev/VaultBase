@@ -4,4 +4,4 @@ Atualizada por scripts/bump_version.py <x.y.z> e lida por scripts/check_versions
 Deve bater com frontend/package.json, tauri.conf.json, Cargo.toml e PKGBUILD.
 """
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"

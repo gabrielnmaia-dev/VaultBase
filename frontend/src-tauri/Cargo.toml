@@ -1,6 +1,6 @@
 [package]
 name = "vaultbase"
-version = "0.2.1"
+version = "0.2.2"
 description = "Aplicativo desktop local para notas Markdown"
 authors = ["VaultBase"]
 edition = "2024"
