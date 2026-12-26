@@ -7,6 +7,18 @@ e este projeto segue o [Versionamento Semantico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-26
+
+### Adicionado
+- Botao direto 'Abrir grafo' na barra de navegacao para acessar o grafo global sem passar pelo menu de abas
+
+### Corrigido
+- Barra lateral colapsada sumia completamente e nao havia como reabri-la; agora exibe um botao de expandir na borda quando colapsada
+- Erro de tipo no CreateNoteDialog (`folder` podia enviar `null` onde a API espera `string | undefined`)
+- Configuracao do vitest estava coletando testes do `node_modules/zod`; agora escaneia apenas `src/**`
+- API do `notes.py` e `yaml_rt.py` estavam incompatíveis com os testes de servico e round-trip YAML; assinaturas ajustadas e funcao `update_note_content` adicionada
+- `.SRCINFO` do PKGBUILD do AUR estava defasado em relacao ao `PKGBUILD` (versao 0.2.1 vs 0.2.2), fazendo o `aur-lint` falhar
+
 ## [0.2.1] - 2026-12-19
 
 ### Corrigido
