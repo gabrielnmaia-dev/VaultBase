@@ -6,6 +6,7 @@ import { RightPanel } from '../components/layout/RightPanel';
 import { Sidebar } from '../components/layout/Sidebar';
 import { Topbar } from '../components/layout/Topbar';
 import { CommandPalette } from '../features/search/CommandPalette';
+import { UpdateNotifier } from '../features/notes/UpdateNotifier';
 
 interface AppShellProps {
   route: Route;
@@ -55,6 +56,7 @@ export function AppShell({ route, title, subtitle, children }: AppShellProps) {
       </div>
       <RightPanel route={route} />
       {paletteOpen ? <CommandPalette open onOpenChange={setPaletteOpen} /> : null}
+      <UpdateNotifier persistent />
     </div>
   );
 }

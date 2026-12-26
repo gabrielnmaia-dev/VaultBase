@@ -151,7 +151,7 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-function request<T>(path: string, init?: RequestInit): Promise<T> {
+export function request<T>(path: string, init?: RequestInit): Promise<T> {
   return enqueueRequest(() => performRequest<T>(path, init));
 }
 

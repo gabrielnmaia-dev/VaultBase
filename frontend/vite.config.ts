@@ -12,6 +12,7 @@ export default defineConfig(({ command }) => ({
     __VAULTBASE_DEV_API__: JSON.stringify(
       command === 'serve' ? (process.env.VAULTBASE_DEV_API ?? '') : '',
     ),
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.0.0'),
   },
   server: {
     proxy: {

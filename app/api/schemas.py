@@ -50,6 +50,14 @@ class Backlink(BaseModel):
     title: str
 
 
+class VersionCheck(BaseModel):
+    current: str
+    latest: str
+    url: str
+    name: str
+    body: str
+
+
 class RebuildResponse(BaseModel):
     status: str
 
