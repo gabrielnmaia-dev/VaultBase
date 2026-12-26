@@ -106,6 +106,45 @@ def update_frontmatter(
     return f"---{eol}---{eol}{body}"
 
 
+def update_note_content(
+    raw_text: str,
+    updates: Mapping[str, Any],
+    body: str,
+) -> str:
+    """Atualiza o frontmatter e substitui o corpo da nota, preservando
+    comentários, ordem e tipo de quebra de linha (CRLF ou LF).
+
+    Usado pelos testes de round-trip YAML da API.
+    """
+    _, _, eol, had_frontmatter = _split_frontmatter(raw_text)
+    yaml_text, _, _, _ = _split_frontmatter(raw_text)
+    yaml = _make_yaml()
+
+    if yaml_text.strip():
+        loaded = yaml.load(yaml_text)
+        data = loaded if isinstance(loaded, CommentedMap) else CommentedMap()
+    else:
+        data = CommentedMap()
+
+    for key, value in updates.items():
+        data[key] = _prepare_value(value)
+
+    dumped = _dump_yaml(yaml, data, line_ending=eol).rstrip("\r\n")
+
+    if dumped:
+        frontmatter = f"---{eol}{dumped}{eol}---{eol}"
+    elif had_frontmatter:
+        frontmatter = f"---{eol}---{eol}"
+    else:
+        frontmatter = ""
+
+    if body:
+        if not body.endswith(eol):
+            body = body + eol
+        return frontmatter + body
+    return frontmatter
+
+
 def render_note(
     raw_text: str | None,
     *,

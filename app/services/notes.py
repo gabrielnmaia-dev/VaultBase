@@ -29,6 +29,10 @@ class NoteAlreadyExists(FileExistsError):
     """Já existe um arquivo de nota nesse caminho."""
 
 
+class InvalidNote(ValueError):
+    """Nota inválida (título vazio, caminho inseguro, etc.)."""
+
+
 # Mesma lista usada para nomes de arquivo em databases: evita caracteres
 # inválidos no Windows e separadores de caminho no título.
 _UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -117,7 +121,7 @@ def get_note(conn: sqlite3.Connection, vault: Path, rel_path: str) -> dict:
 
 
 def _filename_from_title(title: str) -> str:
-    safe = _UNSAFE_FILENAME_RE.sub("-", title).strip(" .")
+    safe = _UNSAFE_FILENAME_RE.sub("", title).strip(" .")
     return f"{safe or 'nota'}.md"
 
 
@@ -126,19 +130,30 @@ def create_note(
     vault: Path,
     *,
     title: str,
-    body: str,
-    tags: list[str],
+    body: str = "",
+    tags: list[str] | None = None,
     path: str | None = None,
+    rel_path: str | None = None,
     folder: str | None = None,
 ) -> dict:
     """Cria uma nota nova (nunca sobrescreve) e a indexa imediatamente."""
+    if not title or not title.strip():
+        raise InvalidNote("título da nota não pode ser vazio")
+
+    tags = tags or []
     vault_resolved = Path(vault).resolve()
-    if path:
-        target = resolve_note_path(vault_resolved, path)
+
+    # aceita tanto 'path' quanto 'rel_path' (retrocompatibilidade)
+    target_rel = rel_path if rel_path is not None else path
+
+    if target_rel:
+        target = resolve_note_path(vault_resolved, target_rel)
     else:
         folder_resolved = (
             resolve_vault_folder(vault_resolved, folder) if folder else vault_resolved
         )
+        if folder_resolved.is_file():
+            raise InvalidNote("a pasta informada é um arquivo")
         folder_rel = (
             folder_resolved.relative_to(vault_resolved).as_posix()
             if folder_resolved != vault_resolved
@@ -151,14 +166,14 @@ def create_note(
         )
         target = resolve_note_path(vault_resolved, rel)
 
-    rel_path = rel_path_posix(vault_resolved, target)
+    rel_path_final = rel_path_posix(vault_resolved, target)
     if target.exists():
-        raise NoteAlreadyExists(rel_path)
+        raise NoteAlreadyExists(rel_path_final)
 
     text = render_note(None, title=title, tags=tags, body=body)
     written_path = atomic_write_text(target, text)
     index_note(conn, vault_resolved, written_path)
-    return get_note(conn, vault_resolved, rel_path)
+    return get_note(conn, vault_resolved, rel_path_final)
 
 
 def update_note(
@@ -168,12 +183,24 @@ def update_note(
     *,
     title: str,
     body: str,
-    tags: list[str],
-    updates: Mapping[str, Any],
-    unset: Iterable[str],
+    tags: list[str] | None = None,
+    updates: Mapping[str, Any] | None = None,
+    unset: Iterable[str] | None = None,
+    set_props: Mapping[str, Any] | None = None,
+    unset_props: Iterable[str] | None = None,
     if_match: str | None,
 ) -> dict:
     """Substitui título, corpo, tags e propriedades de uma nota existente."""
+    if not title or not title.strip():
+        raise InvalidNote("título da nota não pode ser vazio")
+
+    tags = tags or []
+    # aceita aliases set_props/unset_props (retrocompatibilidade com testes)
+    if updates is None:
+        updates = dict(set_props or {})
+    if unset is None:
+        unset = list(unset_props or [])
+
     file_path = resolve_note_path(vault, rel_path)
     if not file_path.is_file():
         raise NoteNotFound(rel_path)
