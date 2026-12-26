@@ -438,3 +438,24 @@ detail)`. Falha de rede e respostas 502/503/504 do proxy viram
 - **Reavaliar:** ao salvar novas opções de `select` inline, evitar race entre
   `PUT /databases` e `PATCH /notes/{path}/properties` caso o usuário clique
   muito rápido.
+
+## 26. Presets de tema e edição direta de nota (fora do escopo original)
+
+- **Contexto:** o mantenedor pediu que a nota abrisse já editável (sem botão
+  "Editar") e que o app tivesse preset de tema selecionável com visual mais
+  limpo, inspirado no grafo escuro do Obsidian.
+- **Edição direta:** `NoteView` renderiza `NoteEditor` assim que a nota carrega.
+  O editor usa `textarea` + prévia `NoteMarkdown` (sem HTML cru), salva com
+  `PUT /notes/{path}` e `If-Match` (concorrência otimista), mostra estado
+  "Alterações não salvas"/"Salvo" e trata `412` com aviso e botão para recarregar
+  a nota descartando o rascunho local. Salvar invalida lista/tags/backlinks/grafo.
+- **Temas:** tipo `Theme` com quatro presets em CSS (`data-theme`): `obsidian`
+  (padrão, grafite monocromático), `midnight` (azul noturno anterior), `light`
+  e `sepia`. O seletor fica na barra superior e na lateral (mobile), persiste em
+  `localStorage` (`vaultbase:theme`) e mantém compatibilidade com valores antigos
+  `dark`/`light`. O grafo tem paleta própria por preset.
+- **Trade-off:** amplia o escopo declarado em `AGENTS.md` (Fase 2 completa e
+  editor de corpo) por pedido explícito do mantenedor; a decisão fica registrada
+  aqui e em `docs/DECISIONS.md` (D31).
+- **Reavaliar:** autosave com debounce e resolução de conflitos mais rica
+  (diff/merge) se o editor evoluir; hoje o salvamento é explícito.

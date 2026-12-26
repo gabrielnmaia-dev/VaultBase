@@ -601,3 +601,19 @@ Baseado na documentação oficial do Obsidian Bases (`obsidian.md`):
 5. **Drag-and-drop real em WebKitGTK/Linux:** o Kanban com `@dnd-kit/core` foi
    testado em Vitest com mock do `DndContext`, mas ainda não foi validado com
    arrasto de mouse real no navegador/WebKitGTK (coberto em `DB_SMOKE_TEST.md`).
+
+## D31. Edição direta de nota e presets de tema
+
+- **Contexto:** pedido do mantenedor para abrir a nota já editável e oferecer
+  temas selecionáveis no estilo limpo do Obsidian (grafite escuro monocromático).
+- **Escolha:** (1) `NoteView` abre direto em `NoteEditor` (textarea + prévia
+  Markdown segura, `PUT /notes/{path}` com `If-Match`, aviso de conflito `412`
+  com recarga do rascunho); (2) quatro presets CSS via `data-theme`: `obsidian`
+  (padrão), `midnight`, `light` e `sepia`, selecionáveis e persistidos em
+  `localStorage`; (3) `UpdateNotifier` valida o formato de `/version/latest`
+  antes de renderizar para não derrubar a UI.
+- **Trade-off:** muda o escopo declarado em `AGENTs.md`/`frontend/AGENTS.md`
+  (editor de corpo e Fase 2 completa). A base usa somente `PUT` já existente,
+  sem dependências novas e sem HTML cru no Markdown.
+- **Reavaliar:** autosave/debounce e merge de conflitos; o salvamento atual é
+  manual (botão ou Ctrl/Cmd+S).

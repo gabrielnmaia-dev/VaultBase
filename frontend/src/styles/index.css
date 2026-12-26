@@ -1,12 +1,44 @@
 @import 'tailwindcss';
 
 /*
- * Tokens de design do VaultBase. O tema escuro é o padrão; o claro sobrescreve
- * as mesmas variáveis em [data-theme='light']. Componentes usam apenas os tokens
- * (via utilitários Tailwind gerados pelo @theme abaixo), nunca cores soltas.
+ * Tokens de design do VaultBase. O padrão é o preset `obsidian` (grafite
+ * monocromático, inspirado na captura de referência). Os outros presets
+ * sobrescrevem as mesmas variáveis em [data-theme='...']; componentes usam
+ * apenas os tokens, nunca cores soltas.
  */
 :root,
-[data-theme='dark'] {
+[data-theme='obsidian'] {
+  color-scheme: dark;
+  --vb-bg: #1e1e1e;
+  --vb-sidebar: #191919;
+  --vb-panel: #1b1b1b;
+  --vb-surface: #252525;
+  --vb-surface-2: #2b2b2b;
+  --vb-border: #2e2e2e;
+  --vb-border-strong: #414141;
+  --vb-fg: #dedede;
+  --vb-muted: #a3a3a3;
+  --vb-subtle: #767676;
+  --vb-accent: #d2d2d2;
+  --vb-accent-strong: #f0f0f0;
+  --vb-accent-fg: #191919;
+  --vb-accent-soft: rgba(255, 255, 255, 0.06);
+  --vb-danger: #e06c75;
+  --vb-danger-soft: rgba(224, 108, 117, 0.12);
+  --vb-warning: #d7b26d;
+  --vb-warning-soft: rgba(215, 178, 109, 0.12);
+  --vb-success: #98c379;
+  --vb-hover: rgba(255, 255, 255, 0.045);
+  --vb-active: rgba(255, 255, 255, 0.08);
+  --vb-selection: rgba(255, 255, 255, 0.18);
+  --vb-code-bg: #181818;
+  --vb-code-border: #2b2b2b;
+  --vb-tag-bg: #2a2a2a;
+  --vb-tag-fg: #c6c6c6;
+  --vb-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+[data-theme='midnight'] {
   color-scheme: dark;
   --vb-bg: #0d1014;
   --vb-sidebar: #0a0d11;
@@ -66,6 +98,37 @@
   --vb-tag-bg: #e5e9fb;
   --vb-tag-fg: #314aa8;
   --vb-shadow: 0 12px 32px rgba(30, 35, 45, 0.14);
+}
+
+[data-theme='sepia'] {
+  color-scheme: light;
+  --vb-bg: #f6f1e7;
+  --vb-sidebar: #efe8da;
+  --vb-panel: #f1ebdf;
+  --vb-surface: #fbf8f1;
+  --vb-surface-2: #e9e1d1;
+  --vb-border: #ded3bf;
+  --vb-border-strong: #c9bca4;
+  --vb-fg: #332d25;
+  --vb-muted: #6d6355;
+  --vb-subtle: #938774;
+  --vb-accent: #9a6b35;
+  --vb-accent-strong: #7d5426;
+  --vb-accent-fg: #fffaf1;
+  --vb-accent-soft: rgba(154, 107, 53, 0.12);
+  --vb-danger: #b43b34;
+  --vb-danger-soft: rgba(180, 59, 52, 0.1);
+  --vb-warning: #946200;
+  --vb-warning-soft: rgba(148, 98, 0, 0.12);
+  --vb-success: #4e7a3a;
+  --vb-hover: rgba(60, 45, 25, 0.05);
+  --vb-active: rgba(154, 107, 53, 0.12);
+  --vb-selection: rgba(154, 107, 53, 0.25);
+  --vb-code-bg: #ece4d4;
+  --vb-code-border: #d9ceb9;
+  --vb-tag-bg: #e8dcc4;
+  --vb-tag-fg: #7a5627;
+  --vb-shadow: 0 12px 32px rgba(60, 45, 25, 0.16);
 }
 
 @theme inline {
@@ -179,7 +242,7 @@ a:hover {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr) 336px;
+  grid-template-columns: 248px minmax(0, 1fr) 300px;
   height: 100dvh;
   width: 100%;
   overflow: hidden;
@@ -208,7 +271,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 48px;
+  height: 44px;
   flex-shrink: 0;
   padding: 0 12px;
   border-bottom: 1px solid var(--vb-border);

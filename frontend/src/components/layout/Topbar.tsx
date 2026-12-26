@@ -1,7 +1,7 @@
 import { navigateToGraph } from '../../app/router';
 import type { Route } from '../../app/router';
 import { GraphIcon, MenuIcon, SearchIcon, WarningIcon } from '../../components/icons';
-import { ThemeToggle } from '../../components/ThemeToggle';
+import { ThemeSelect } from '../../components/ThemeSelect';
 
 interface TopbarProps {
   route: Route;
@@ -60,7 +60,7 @@ export function Topbar({
       >
         <GraphIcon className="text-[17px]" />
       </button>
-      <ThemeToggle className="max-[900px]:hidden" />
+      <ThemeSelect className="max-[900px]:hidden" />
     </header>
   );
 }

@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { THEME_STORAGE_KEY, ThemeContext } from './theme-context';
+import { THEME_PRESETS, THEME_STORAGE_KEY, ThemeContext } from './theme-context';
 import type { Theme } from './theme-context';
+
+function isTheme(value: string): value is Theme {
+  return THEME_PRESETS.some((preset) => preset.id === value);
+}
 
 function readStoredTheme(): string | null {
   try {
     return window.localStorage.getItem(THEME_STORAGE_KEY);
   } catch {
-    // localStorage pode lançar em modo privado; cai no tema do sistema.
+    // localStorage pode lançar em modo privado; cai no tema padrão.
     return null;
   }
 }
@@ -22,44 +26,29 @@ function storeTheme(theme: Theme) {
 }
 
 function readInitialTheme(): Theme {
-  if (typeof window === 'undefined') return 'dark';
+  if (typeof window === 'undefined') return 'obsidian';
   const stored = readStoredTheme();
-  if (stored === 'dark' || stored === 'light') return stored;
-  // Sem escolha manual, segue o sistema; se ele não preferir claro, escuro.
-  if (typeof window.matchMedia === 'function') {
-    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  }
-  return 'dark';
+  if (stored === null) return 'obsidian';
+  if (isTheme(stored)) return stored;
+  // Compatibilidade com a versão anterior, que guardava só dark/light.
+  if (stored === 'dark') return 'midnight';
+  if (stored === 'light') return 'light';
+  return 'obsidian';
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(readInitialTheme);
+  const [theme, setThemeState] = useState<Theme>(readInitialTheme);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  // Se o usuário nunca escolheu manualmente, acompanha mudanças do sistema.
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia('(prefers-color-scheme: light)');
-    const onChange = (event: MediaQueryListEvent) => {
-      if (readStoredTheme()) return;
-      setTheme(event.matches ? 'light' : 'dark');
-    };
-    media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
+  const setTheme = useCallback((next: Theme) => {
+    setThemeState(next);
+    storeTheme(next);
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setTheme((current) => {
-      const next: Theme = current === 'dark' ? 'light' : 'dark';
-      storeTheme(next);
-      return next;
-    });
-  }, []);
-
-  const value = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
+  const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

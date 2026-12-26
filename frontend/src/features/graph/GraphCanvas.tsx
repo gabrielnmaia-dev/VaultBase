@@ -3,6 +3,7 @@ import ForceGraph2D from 'react-force-graph-2d';
 import type { ForceGraphMethods, LinkObject, NodeObject } from 'react-force-graph-2d';
 
 import { useTheme } from '../../app/useTheme';
+import type { Theme } from '../../app/theme-context';
 import {
   getNeighborIds,
   type ForceGraphData,
@@ -16,8 +17,27 @@ interface GraphCanvasProps {
   onNodeClick?: (node: GraphDisplayNode) => void;
 }
 
-const COLORS = {
-  dark: {
+const COLORS: Record<
+  Theme,
+  {
+    linkBase: string;
+    linkActive: string;
+    linkDim: string;
+    label: string;
+    stroke: string;
+    accent: string;
+  }
+> = {
+  // Monocromático como a visualização de grafo da captura de referência.
+  obsidian: {
+    linkBase: 'rgba(190, 190, 190, 0.22)',
+    linkActive: 'rgba(235, 235, 235, 0.95)',
+    linkDim: 'rgba(190, 190, 190, 0.06)',
+    label: 'rgba(222, 222, 222, 0.92)',
+    stroke: 'rgba(255, 255, 255, 0.16)',
+    accent: '#d6d6d6',
+  },
+  midnight: {
     linkBase: 'rgba(148, 163, 184, 0.28)',
     linkActive: 'rgba(138, 164, 255, 0.95)',
     linkDim: 'rgba(148, 163, 184, 0.07)',
@@ -33,7 +53,15 @@ const COLORS = {
     stroke: 'rgba(15, 23, 42, 0.18)',
     accent: '#3f5fd8',
   },
-} as const;
+  sepia: {
+    linkBase: 'rgba(109, 99, 85, 0.3)',
+    linkActive: 'rgba(154, 107, 53, 0.9)',
+    linkDim: 'rgba(109, 99, 85, 0.08)',
+    label: 'rgba(51, 45, 37, 0.92)',
+    stroke: 'rgba(51, 45, 37, 0.18)',
+    accent: '#9a6b35',
+  },
+};
 
 function endpointId(value: unknown): string | null {
   if (typeof value === 'string' || typeof value === 'number') return String(value);

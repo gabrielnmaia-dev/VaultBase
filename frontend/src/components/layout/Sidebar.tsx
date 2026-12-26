@@ -18,7 +18,7 @@ import {
   RefreshIcon,
   WarningIcon,
 } from '../../components/icons';
-import { ThemeToggle } from '../../components/ThemeToggle';
+import { ThemeSelect } from '../../components/ThemeSelect';
 import { CreateDatabaseDialog } from '../../features/databases/CreateDatabaseDialog';
 
 interface SidebarProps {
@@ -66,7 +66,7 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
 
   return (
     <aside className="sidebar" data-open={open} aria-label="Barra lateral">
-      <div className="flex h-12 items-center justify-between gap-2 border-b border-border px-3">
+      <div className="flex h-11 items-center justify-between gap-2 border-b border-border px-3">
         <div className="flex items-center gap-2 text-sm font-semibold tracking-tight text-fg">
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
             <NoteIcon className="text-[15px]" />
@@ -74,7 +74,7 @@ export function Sidebar({ open, onClose, route }: SidebarProps) {
           VaultBase
         </div>
         <div className="flex items-center gap-1">
-          <ThemeToggle className="min-[901px]:hidden" />
+          <ThemeSelect className="min-[901px]:hidden" />
           <button
             type="button"
             onClick={onClose}

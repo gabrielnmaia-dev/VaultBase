@@ -36,6 +36,18 @@ export async function checkForUpdate(): Promise<
 > {
   try {
     const result = await request<UpdateInfo | null>('/version/latest');
+    // O contrato prevê objeto ou null; qualquer outra coisa (ex.: proxy/mock)
+    // não deve derrubar a UI.
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      typeof result.current !== 'string' ||
+      typeof result.latest !== 'string' ||
+      typeof result.url !== 'string' ||
+      typeof result.body !== 'string'
+    ) {
+      return null;
+    }
     return result;
   } catch {
     // Falha de rede ou timeout: não mostra erro ao usuário, apenas ignora.
